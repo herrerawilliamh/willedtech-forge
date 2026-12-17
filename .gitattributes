@@ -1,0 +1,5 @@
+# F06: finales de línea reproducibles, independientes de core.autocrlf de cada equipo.
+# Los scripts y el SQL se ejecutan dentro de contenedores Linux (docker-entrypoint-initdb.d,
+# migrate-cli): siempre LF, también en un checkout de Windows. El resto conserva lo que hay.
+*.sh text eol=lf
+*.sql text eol=lf

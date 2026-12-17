@@ -1,0 +1,17 @@
+# ADR 0001 · Decisiones humanas aprobadas para L1
+
+- **Estado:** aceptado (FORGE-INIT-01, L1)
+- **Fecha:** 2026-11-29
+- **Fuente:** plan v1 de FORGE-ARCH-00 y nueve decisiones humanas.
+
+| # | Decisión | Cómo se aplica en L1 | Prueba o gate |
+|---|----------|----------------------|---------------|
+| 1 | Nombre oficial: **Forge by WillEdTech**. | Es el nombre que muestran la UI y `package.json`. WillEdTech Brand todavía dice "WillEdTech Forge". La diferencia queda registrada aquí y Brand no se toca desde este repositorio. | Revisión manual del título de la UI. |
+| 2 | Separar el origen de ejecución del origen de autenticación. | `APP_ORIGIN` sirve la app, la API y Better Auth. `RUN_ORIGIN` sirve solo `/runtime/` y `/p/*`. `loadEnv` rechaza que sean el mismo origen. El render ocurre en un iframe `sandbox="allow-scripts"` sin `allow-same-origin`. **Gate:** antes de habilitar código activo no confiable (L2 o después) hay que evaluar y aprobar un dominio registrable independiente. | `tests/api.test.ts`, `tests/runtime-protocol.test.ts`. |
+| 3 | Licencia propietaria, cumpliendo las licencias open source. | `LICENSE` propietario y `package.json` con `"license": "UNLICENSED"`. `npm run licenses` genera `THIRD_PARTY_NOTICES.md`. Las dependencias de producción son permisivas, con dos excepciones que trae Mermaid: `elkjs` (EPL-2.0 OR GPL-3.0, se usa sin modificar bajo EPL-2.0, con su aviso y la fuente disponible) y `khroma` (MIT según su repositorio, aunque no declara licencia en `package.json`). | `npm run licenses`. |
+| 4 | Drizzle ORM y SQL explícito para integridad, RLS y operaciones sensibles. | En L1 todo el acceso es sensible (RLS por tenant, cuotas, publicación y revocación), así que se usa SQL explícito parametrizado en `src/server/db` y en los módulos. `drizzle-orm` queda instalado para consultas no sensibles de lotes posteriores. Lint prohíbe importar `pg` fuera de `src/server/db`, `main.ts` y el pool de auth. | `npm run lint`, `tests/rls.test.ts`. |
+| 5 | TypeScript estable y compatible. | TypeScript 6.0.3: `typescript-eslint` 8.x exige una versión menor que 6.1, así que no se usa la 7.x. | `npm run typecheck`. |
+| 6 | Docker Compose, PostgreSQL, Traefik y Dockhand, con ambientes independientes. | `deploy/compose.yaml` usa postgres:17, migración como servicio aparte y app sin root, con `read_only` y `cap_drop: ALL`. Cada ambiente usa su propio archivo de variables vía `--env-file` (o variables de stack en Dockhand); secretos obligatorios con `${VAR:?}`, PostgreSQL en red `internal`, puertos de la app solo en loopback por defecto (H1, ver `docs/deploy.md`). No monta docker.sock. Traefik y Dockhand se configuran en la infraestructura compartida, que este repositorio no toca. | `docker compose config` (NO_VERIFICADO: no hay Docker en el entorno del agente). |
+| 7 | Mermaid en el MVP como primer motor. | Mermaid 12 con `securityLevel: 'strict'` y `htmlLabels: false` dentro del iframe aislado (`src/runtime`). | Prueba en navegador (ver README). |
+| 8 | Revocación efectiva, incluidos los archivos. | Cada petición a `/p/:token/*` busca en la base de datos el hash SHA-256 del token y que la publicación no esté revocada. No se usa `immutable`: lo no listado va con `no-store` y lo público con `no-cache` y ETag. Al revocar, la siguiente petición devuelve 404. | `tests/api.test.ts` (revocar → 404 en HTML y PNG). |
+| 9 | PNG como formato seguro; SVG solo si pasa validación. | L1 publica solo PNG validado en el servidor (S14). SVG queda deshabilitado hasta que exista su validador. | `tests/png.test.ts`. |
