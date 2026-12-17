@@ -1,0 +1,82 @@
+import { Manifest, PACKAGE_CSP, type PackageFiles } from './manifest.js';
+
+export const MAX_PACKAGE_BYTES = 20 * 1024 * 1024;
+const MAX_FILES = 500;
+
+// shortcut: comprobación estática por regex; la carga de prueba en sandbox y la zona reservada llegan en el hito 2 con el código del docente
+const EXTERNAL: RegExp[] = [
+  // atributo cuyo valor empieza por esquema://, http:, https: o //
+  /\b(?:src|href|action|formaction|poster|data|background|xlink:href)\s*=\s*["']?\s*(?:[a-z][a-z0-9+.-]*:)?\/\//i,
+  /\b(?:src|href|action|formaction|poster|data)\s*=\s*["']?\s*https?:/i,
+  // srcset: cualquier candidato externo (el `//` del base64 no va precedido de espacio, coma ni comilla)
+  /\bsrcset\s*=\s*["']?(?:[^"']*?[\s,])?\s*(?:https?:)?\/\//i,
+  /\burl\(\s*["']?\s*(?:https?:)?\/\//i,
+  /@import\s+(?:url\()?\s*["']?\s*(?:https?:)?\/\//i,
+  /\bimport\b[^;'"`]*["'`]\s*(?:https?:)?\/\//,
+];
+/** APIs que no existen o no sirven en el iframe opaco de Author (spec §2 aprendizaje 3 y §6 regla 3). */
+const FORBIDDEN: [string, RegExp][] = [
+  ['localStorage', /\blocalStorage\b/],
+  ['sessionStorage', /\bsessionStorage\b/],
+  ['indexedDB', /\bindexedDB\b/],
+  ['document.cookie', /\bdocument\s*\.\s*cookie\b/],
+  ['window.parent', /\bwindow\s*\.\s*parent\b/],
+  ['window.top', /\bwindow\s*\.\s*top\b/],
+  ['window.open', /\bwindow\s*\.\s*open\s*\(/],
+];
+const CSP_META = /<meta\s+http-equiv\s*=\s*["']Content-Security-Policy["']\s+content\s*=\s*"([^"]*)"\s*\/?>/i;
+
+/** Ruta relativa segura: segmentos no vacíos, sin `.`/`..`, sin `\`, `:` ni caracteres de control. */
+function pathProblem(p: string): string | null {
+  if (!p) return 'ruta vacía';
+  if (p.length > 200) return `ruta demasiado larga: ${p.slice(0, 40)}…`;
+  if (p.startsWith('/')) return `ruta absoluta no permitida: ${p}`;
+  // eslint-disable-next-line no-control-regex
+  if (/[\\:\u0000-\u001f<>|?*"]/.test(p)) return `ruta con caracteres no permitidos: ${p}`;
+  if (p.split('/').some((s) => s === '' || s === '.' || s === '..')) return `ruta insegura: ${p}`;
+  return null;
+}
+
+export function validatePackage(files: PackageFiles): { ok: true; manifest: Manifest } | { ok: false; errores: string[] } {
+  const errores: string[] = [];
+  if (files.size > MAX_FILES) errores.push(`El paquete tiene más de ${MAX_FILES} archivos.`);
+  let total = 0;
+  for (const [ruta, buf] of files) {
+    total += buf.length;
+    const p = pathProblem(ruta);
+    if (p) errores.push(p.replace(/^ruta/, 'Ruta'));
+  }
+  if (total > MAX_PACKAGE_BYTES) errores.push('El paquete supera 20 MB.');
+
+  let manifest: Manifest | undefined;
+  const raw = files.get('forge.json');
+  if (!raw) errores.push('Falta forge.json.');
+  else {
+    let data: unknown;
+    try { data = JSON.parse(raw.toString('utf8')); } catch { errores.push('forge.json no es JSON válido.'); }
+    if (data !== undefined) {
+      const r = Manifest.safeParse(data);
+      if (r.success) manifest = r.data;
+      else for (const i of r.error.issues) errores.push(`forge.json: ${i.path.join('.') || '(raíz)'}: ${i.message}`);
+    }
+  }
+  if (manifest) {
+    const p = pathProblem(manifest.entrada);
+    if (p) errores.push(`forge.json: entrada: ${p}`);
+    else if (!files.has(manifest.entrada)) errores.push(`forge.json: entrada: no existe ${manifest.entrada} en el paquete.`);
+    else if (!/\.html?$/i.test(manifest.entrada)) errores.push('forge.json: entrada: debe ser un archivo .html.');
+  }
+
+  for (const [ruta, buf] of files) {
+    if (!/\.(html?|js|mjs|css)$/i.test(ruta)) continue;
+    const text = buf.toString('utf8');
+    if (EXTERNAL.some((re) => re.test(text))) errores.push(`${ruta}: usa una URL externa (en v1 el paquete no puede usar la red).`);
+    for (const [name, re] of FORBIDDEN) {
+      if (re.test(text)) errores.push(`${ruta}: usa ${name} (no está disponible en el iframe aislado de Author).`);
+    }
+    if (/\.html?$/i.test(ruta) && CSP_META.exec(text)?.[1] !== PACKAGE_CSP) {
+      errores.push(`${ruta}: falta la CSP del paquete en <meta http-equiv="Content-Security-Policy">.`);
+    }
+  }
+  return errores.length || !manifest ? { ok: false, errores } : { ok: true, manifest };
+}
