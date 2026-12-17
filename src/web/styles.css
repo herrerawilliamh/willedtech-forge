@@ -61,3 +61,9 @@ main { padding: 1rem; max-width: 1400px; margin: 0 auto; }
   .split { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+h3 { font-size: 1rem; margin: 0; }
+textarea { font: inherit; color: inherit; width: 100%; box-sizing: border-box; padding: .5rem .75rem; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); resize: vertical; }
+.dlg { width: min(640px, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); }
+.dlg::backdrop { background: rgb(0 0 0 / .45); }
+.grid { display: grid; gap: .75rem; }
+.linea { display: block; padding: .75rem; border: 1px dashed var(--forge); border-radius: var(--radius); word-break: break-all; font-size: .85rem; user-select: all; }

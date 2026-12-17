@@ -20,8 +20,3 @@ export type ProyectoDetalleDto = { proyecto: ProyectoDto; ultima: VersionDto };
 export type CursosDto = { recientes: string[]; encontrados: { ruta: string; nombre: string }[] };
 export type ExportacionDto = { carpeta: string; respaldo?: string; version: number; linea: string };
 
-// shortcut: tipos de la interfaz L1 que la Task 5 reemplaza por el cliente local; aquí solo para que compile.
-export type TenantDto = { id: string; name: string; role: 'owner' | 'editor' | 'viewer' };
-export type ResourceDto = { id: string; slug: string; title: string; updatedAt: string };
-export type PublicationDto = { visibility: 'public' | 'unlisted'; url: string | null; createdAt: string } | null;
-export type ResourceDetailDto = ResourceDto & { latest: { n: number; status: 'draft' | 'published'; source: string }; publication: PublicationDto };

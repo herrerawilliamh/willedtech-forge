@@ -1,7 +1,7 @@
-import type { PublicationDto, ResourceDetailDto, ResourceDto, TenantDto } from '../shared/api';
+import type { CursosDto, ExportacionDto, ProyectoDetalleDto, ProyectoDto, VersionDto } from '../shared/api';
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) { super(code); }
+  constructor(public status: number, public code: string, public detalles?: string[]) { super(code); }
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -10,30 +10,22 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; code?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? data.code ?? data.message ?? `http_${res.status}`);
+  const data = (await res.json().catch(() => ({}))) as { error?: string; detalles?: string[] };
+  if (!res.ok) throw new ApiError(res.status, data.error ?? `http_${res.status}`, data.detalles);
   return data as T;
 }
 
-export type Me = { user: { id: string; email: string; name: string } } | null;
+const p = (id: string) => `/api/proyectos/${encodeURIComponent(id)}`;
+export type ExportarBody = { curso: string; descripcion: string; claro: string; oscuro: string; version?: number };
 
 export const api = {
   meta: () => call<{ runOrigin: string }>('GET', '/api/meta'),
-  session: () => call<Me>('GET', '/api/auth/get-session'),
-  signUp: (email: string, password: string, name: string) => call('POST', '/api/auth/sign-up/email', { email, password, name }),
-  signIn: (email: string, password: string) => call('POST', '/api/auth/sign-in/email', { email, password }),
-  signOut: () => call('POST', '/api/auth/sign-out', {}),
-  tenants: () => call<{ tenants: TenantDto[] }>('GET', '/api/tenants'),
-  createTenant: (name: string) => call<TenantDto>('POST', '/api/tenants', { name }),
-  resources: (t: string) => call<{ resources: ResourceDto[] }>('GET', `/api/tenants/${t}/resources`),
-  createResource: (t: string, slug: string, title: string, source: string) =>
-    call<ResourceDetailDto>('POST', `/api/tenants/${t}/resources`, { slug, title, source }),
-  resource: (t: string, r: string) => call<ResourceDetailDto>('GET', `/api/tenants/${t}/resources/${r}`),
-  saveDraft: (t: string, r: string, source: string) => call<ResourceDetailDto>('PUT', `/api/tenants/${t}/resources/${r}/draft`, { source }),
-  publish: (t: string, r: string, body: { version: number; visibility: 'public' | 'unlisted'; source?: string; light?: string; dark?: string }) =>
-    call<NonNullable<PublicationDto>>('POST', `/api/tenants/${t}/resources/${r}/publish`, body),
-  revoke: (t: string, r: string) => call<void>('POST', `/api/tenants/${t}/resources/${r}/revoke`, {}),
+  proyectos: () => call<{ proyectos: ProyectoDto[] }>('GET', '/api/proyectos'),
+  crear: (id: string, titulo: string, fuente: string) => call<ProyectoDto>('POST', '/api/proyectos', { id, titulo, fuente }),
+  proyecto: (id: string) => call<ProyectoDetalleDto>('GET', p(id)),
+  guardar: (id: string, fuente: string) => call<VersionDto>('PUT', p(id), { fuente }),
+  cursos: () => call<CursosDto>('GET', '/api/cursos'),
+  exportar: (id: string, body: ExportarBody) => call<ExportacionDto>('POST', `${p(id)}/exportar`, body),
 };
 
 export function toBase64(buf: ArrayBuffer): string {
@@ -44,23 +36,26 @@ export function toBase64(buf: ArrayBuffer): string {
 }
 
 const MESSAGES: Record<string, string> = {
-  unauthenticated: 'Tu sesión terminó. Inicia sesión de nuevo.',
-  bad_origin: 'Abre Forge desde su dirección oficial e inténtalo de nuevo.',
-  INVALID_ORIGIN: 'Abre Forge desde su dirección oficial e inténtalo de nuevo.',
-  INVALID_EMAIL_OR_PASSWORD: 'Correo o contraseña incorrectos.',
-  PASSWORD_TOO_SHORT: 'La contraseña debe tener al menos 12 caracteres.',
-  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'Ya existe una cuenta con ese correo.',
-  source_changed: 'El diagrama cambió mientras se publicaba. Revisa la vista previa y publica de nuevo.',
+  curso_invalido: 'Esa carpeta no es un curso de Author (falta openclass.config.json).',
+  id_invalido: 'Usa solo minúsculas, números y guiones.',
+  ya_existe: 'Ya hay un recurso con ese identificador.',
+  titulo_invalido: 'Escribe un título (máximo 160 caracteres).',
+  no_existe: 'No se encontró el recurso.',
+  fuente_grande: 'El diagrama es demasiado largo.',
+  png_invalido: 'No se pudo generar la imagen del diagrama. Revisa la vista previa e inténtalo de nuevo.',
+  paquete_invalido: 'El paquete no pasó la validación.',
+  version_cambio: 'El diagrama cambió mientras se enviaba. Inténtalo de nuevo.',
+  bad_host: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
+  bad_origin: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
   bad_request: 'Revisa los datos e inténtalo de nuevo.',
-  internal: 'Error del servidor. Inténtalo de nuevo en un momento.',
-  forbidden: 'No tienes permiso para esta acción.',
+  internal: 'Error de Forge. Inténtalo de nuevo en un momento.',
   not_found: 'No se encontró el recurso.',
-  quota_exceeded: 'Este espacio alcanzó el límite de recursos.',
-  version_immutable: 'Esa versión ya está publicada y no se puede cambiar.',
-  light_png_required: 'Falta la imagen clara para publicar.',
-  conflict: 'Ya existe un recurso con ese identificador.',
 };
 export function describe(e: unknown): string {
-  if (e instanceof ApiError) return MESSAGES[e.code] ?? `No se pudo completar (${e.code}).`;
+  if (e instanceof ApiError) {
+    const base = MESSAGES[e.code] ?? `No se pudo completar (${e.code}).`;
+    return e.detalles?.length ? `${base} ${e.detalles.join(' ')}` : base;
+  }
+  if (e instanceof TypeError) return 'Forge no responde. Revisa que siga abierto (Iniciar Forge.cmd).';
   return e instanceof Error ? e.message : 'Error inesperado.';
 }

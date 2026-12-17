@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { ResourceDetailDto, ResourceDto, TenantDto } from '../shared/api';
-import { api, describe, toBase64, type Me } from './api';
+import type { ProyectoDetalleDto, ProyectoDto } from '../shared/api';
+import { api, describe, toBase64 } from './api';
 import { Editor } from './Editor';
+import { EnviarACurso, type Preparado } from './EnviarACurso';
 import { Runtime, type RuntimeHandle } from './Runtime';
 import { useTheme, type ThemePref } from './theme';
 
 const SAMPLE = 'flowchart TD\n  A[Idea] --> B{¿Clara?}\n  B -- Sí --> C[Recurso]\n  B -- No --> A\n';
+
+/** «Péndulo simple» → «pendulo-simple» (sugerencia; el docente puede cambiarlo). */
+const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
 
 function ThemeSwitch({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePref) => void }) {
   const opts: [ThemePref, string][] = [['light', 'Claro'], ['dark', 'Oscuro'], ['system', 'Automático']];
@@ -20,153 +25,124 @@ function ThemeSwitch({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePre
   );
 }
 
-function Auth({ onDone }: { onDone: () => void }) {
-  const [mode, setMode] = useState<'in' | 'up'>('in');
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const email = String(f.get('email')); const password = String(f.get('password'));
-    setBusy(true); setErr(null);
-    try {
-      if (mode === 'up') await api.signUp(email, password, String(f.get('name') || email));
-      else await api.signIn(email, password);
-      onDone();
-    } catch (x) { setErr(describe(x)); } finally { setBusy(false); }
-  }
-  return (
-    <form className="card auth" onSubmit={submit}>
-      <h1>{mode === 'in' ? 'Iniciar sesión' : 'Crear cuenta'}</h1>
-      {mode === 'up' && <label>Nombre<input name="name" autoComplete="name" maxLength={120} /></label>}
-      <label>Correo<input name="email" type="email" required autoComplete="email" /></label>
-      <label>Contraseña<input name="password" type="password" required minLength={mode === 'up' ? 12 : 1} maxLength={128} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} /></label>
-      {err && <p className="err" role="alert">{err}</p>}
-      <button className="primary" disabled={busy}>{busy ? 'Enviando…' : mode === 'in' ? 'Entrar' : 'Crear cuenta'}</button>
-      <button type="button" className="link" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
-        {mode === 'in' ? '¿No tienes cuenta? Crear una' : 'Ya tengo cuenta'}
-      </button>
-    </form>
-  );
-}
-
 function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | 'dark' }) {
-  const [tenants, setTenants] = useState<TenantDto[] | null>(null);
-  const [tenant, setTenant] = useState<string>('');
-  const [list, setList] = useState<ResourceDto[]>([]);
-  const [res, setRes] = useState<ResourceDetailDto | null>(null);
+  const [list, setList] = useState<ProyectoDto[] | null>(null);
+  const [actual, setActual] = useState<ProyectoDetalleDto | null>(null);
   const [source, setSource] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [renderErr, setRenderErr] = useState<string | null>(null);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [titulo, setTitulo] = useState('');
+  const [ident, setIdent] = useState('');
+  const [identTocado, setIdentTocado] = useState(false);
   const rt = useRef<RuntimeHandle>(null);
-  const role = tenants?.find((t) => t.id === tenant)?.role;
-  const canEdit = role === 'owner' || role === 'editor';
+  const dirty = !!actual && source !== actual.ultima.fuente;
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true); setMsg(null);
     try { await fn(); } catch (e) { setMsg(describe(e)); } finally { setBusy(false); }
   }, []);
 
+  const open = useCallback((id: string) => run(async () => {
+    const d = await api.proyecto(id);
+    setActual(d); setSource(d.ultima.fuente);
+    history.replaceState(null, '', `/proyecto/${encodeURIComponent(id)}`);
+  }), [run]);
+
   // Las cargas iniciales actualizan el estado solo en callbacks asíncronos (react-hooks/set-state-in-effect).
   useEffect(() => {
     let alive = true;
-    api.tenants().then(({ tenants: ts }) => {
+    api.proyectos().then(({ proyectos }) => {
       if (!alive) return;
-      setTenants(ts); if (ts[0]) setTenant(ts[0].id);
+      setList(proyectos);
+      const m = /^\/proyecto\/([a-z0-9-]+)$/.exec(location.pathname);
+      if (m && proyectos.some((p) => p.id === m[1])) void open(m[1]!);
     }, (e: unknown) => { if (alive) setMsg(describe(e)); });
     return () => { alive = false; };
-  }, []);
+  }, [open]);
+
   useEffect(() => {
-    if (!tenant) return;
-    let alive = true;
-    api.resources(tenant).then(({ resources }) => {
-      if (!alive) return;
-      setList(resources); setRes(null);
-    }, (e: unknown) => { if (alive) setMsg(describe(e)); });
-    return () => { alive = false; };
-  }, [tenant]);
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
-  const open = (id: string) => run(async () => { const d = await api.resource(tenant, id); setRes(d); setSource(d.latest.source); setShareUrl(null); });
-
-  async function newTenant(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name'));
-    await run(async () => { const t = await api.createTenant(name); setTenants((p) => [...(p ?? []), t]); setTenant(t.id); });
-  }
-  async function newResource(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget); const form = e.currentTarget;
+  async function nuevo(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     await run(async () => {
-      const d = await api.createResource(tenant, String(f.get('slug')), String(f.get('title')), SAMPLE);
-      setList((p) => [{ id: d.id, slug: d.slug, title: d.title, updatedAt: d.updatedAt }, ...p]);
-      setRes(d); setSource(d.latest.source); setShareUrl(null); form.reset();
+      const p = await api.crear(ident, titulo, SAMPLE);
+      setList((l) => [...(l ?? []), p].sort((a, b) => a.id.localeCompare(b.id)));
+      setTitulo(''); setIdent(''); setIdentTocado(false);
+      const d = await api.proyecto(p.id);
+      setActual(d); setSource(d.ultima.fuente);
+      history.replaceState(null, '', `/proyecto/${encodeURIComponent(p.id)}`);
     });
   }
-  const save = () => run(async () => { if (res) { setRes(await api.saveDraft(tenant, res.id, source)); setMsg('Borrador guardado.'); } });
-  const publish = (visibility: 'public' | 'unlisted') => run(async () => {
-    if (!res || !rt.current) return;
-    let d = res;
-    if (d.latest.source !== source || d.latest.status === 'published') d = await api.saveDraft(tenant, d.id, source);
-    const [light, dark] = await Promise.all([rt.current.png(source, 'light'), rt.current.png(source, 'dark')]);
-    const p = await api.publish(tenant, d.id, { version: d.latest.n, visibility, source, light: toBase64(light), dark: toBase64(dark) });
-    setShareUrl(p.url); setRes(await api.resource(tenant, d.id)); setMsg('Publicado. Copia el enlace ahora: no se volverá a mostrar.');
-  });
-  const revoke = () => run(async () => {
-    if (!res) return;
-    await api.revoke(tenant, res.id); setShareUrl(null); setRes(await api.resource(tenant, res.id)); setMsg('Publicación revocada.');
+
+  /** Guarda si hay cambios y devuelve el detalle vigente. */
+  async function guardarSiHaceFalta(): Promise<ProyectoDetalleDto> {
+    if (!actual) throw new Error('Elige un diagrama.');
+    if (source === actual.ultima.fuente) return actual;
+    const v = await api.guardar(actual.proyecto.id, source);
+    const d = { proyecto: { ...actual.proyecto, version: Math.max(actual.proyecto.version, v.n) }, ultima: v };
+    setActual(d);
+    setList((l) => l?.map((p) => (p.id === d.proyecto.id ? d.proyecto : p)) ?? l);
+    return d;
+  }
+  const guardar = () => run(async () => {
+    const antes = actual?.ultima.n;
+    const d = await guardarSiHaceFalta();
+    setMsg(d.ultima.n === antes ? 'Sin cambios que guardar.' : `Guardado como versión ${d.ultima.n}.`);
   });
 
-  if (tenants === null) return msg
-    ? <p className="err" role="alert">{msg} <button className="link" onClick={() => location.reload()}>Reintentar</button></p>
-    : <p className="muted">Cargando…</p>;
-  if (tenants.length === 0) return (
-    <form className="card" onSubmit={newTenant}>
-      <h2>Crea tu primer espacio</h2>
-      <label>Nombre del espacio<input name="name" required maxLength={120} /></label>
-      <button className="primary" disabled={busy}>Crear espacio</button>
-      {msg && <p className="err" role="alert">{msg}</p>}
-    </form>
-  );
+  /** Para enviar: se guarda primero y se dibujan las dos imágenes de esa misma fuente. */
+  async function prepare(): Promise<Preparado> {
+    if (!rt.current) throw new Error('El motor de dibujo no está listo.');
+    const d = await guardarSiHaceFalta();
+    const [claro, oscuro] = await Promise.all([rt.current.png(d.ultima.fuente, 'light'), rt.current.png(d.ultima.fuente, 'dark')]);
+    return { version: d.ultima.n, claro: toBase64(claro), oscuro: toBase64(oscuro) };
+  }
 
   return (
     <div className="ws">
       <aside className="side">
-        <label>Espacio
-          <select value={tenant} onChange={(e) => setTenant(e.target.value)}>
-            {tenants.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.role}</option>)}
-          </select>
-        </label>
+        <h2>Biblioteca</h2>
         <ul className="list">
-          {list.map((r) => (
-            <li key={r.id}><button className={res?.id === r.id ? 'item on' : 'item'} onClick={() => void open(r.id)}>{r.title}<small>{r.slug}</small></button></li>
+          {list?.map((p) => (
+            <li key={p.id}>
+              <button className={actual?.proyecto.id === p.id ? 'item on' : 'item'} aria-current={actual?.proyecto.id === p.id ? 'true' : undefined}
+                onClick={() => void open(p.id)} disabled={busy}>{p.titulo}<small>{p.id} · v{p.version}</small></button>
+            </li>
           ))}
-          {list.length === 0 && <li className="muted">Aún no hay recursos.</li>}
+          {list === null && !msg && <li className="muted">Cargando…</li>}
+          {list?.length === 0 && <li className="muted">Aún no hay diagramas.</li>}
         </ul>
-        {canEdit && (
-          <form className="mini" onSubmit={newResource}>
-            <input name="title" required maxLength={160} placeholder="Título" aria-label="Título del recurso" />
-            <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} placeholder="identificador-url" aria-label="Identificador" />
-            <button disabled={busy}>Nuevo diagrama</button>
-          </form>
-        )}
+        <form className="mini" onSubmit={(e) => void nuevo(e)}>
+          <h3>Nuevo diagrama</h3>
+          <label>Título
+            <input value={titulo} required maxLength={160}
+              onChange={(e) => { setTitulo(e.target.value); if (!identTocado) setIdent(slugify(e.target.value)); }} />
+          </label>
+          <label>Identificador
+            <input value={ident} required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} spellCheck={false}
+              title="Solo minúsculas, números y guiones." onChange={(e) => { setIdent(e.target.value); setIdentTocado(true); }} />
+          </label>
+          <button disabled={busy}>Crear diagrama</button>
+        </form>
       </aside>
       <section className="main">
         {msg && <p className="note" role="status">{msg}</p>}
-        {!res ? <p className="muted">Elige o crea un diagrama.</p> : (
+        {!actual ? <p className="muted">Elige o crea un diagrama.</p> : (
           <>
             <header className="bar">
-              <h2>{res.title} <small>v{res.latest.n} · {res.latest.status === 'published' ? 'publicada' : 'borrador'}</small></h2>
-              {canEdit && (
-                <div className="actions">
-                  <button onClick={() => void save()} disabled={busy}>Guardar</button>
-                  <button className="primary" onClick={() => void publish('unlisted')} disabled={busy || !!renderErr}>Publicar (enlace)</button>
-                  <button onClick={() => void publish('public')} disabled={busy || !!renderErr}>Publicar (público)</button>
-                  {res.publication && <button className="danger" onClick={() => void revoke()} disabled={busy}>Revocar</button>}
-                </div>
-              )}
+              <h2>{actual.proyecto.titulo} <small>v{actual.ultima.n}{dirty ? ' · cambios sin guardar' : ''}</small></h2>
+              <div className="actions">
+                <button onClick={() => void guardar()} disabled={busy}>Guardar</button>
+                <button className="primary" onClick={() => setEnviando(true)} disabled={busy || !!renderErr}>Enviar a un curso</button>
+              </div>
             </header>
-            {shareUrl && <p className="share">Enlace: <a href={shareUrl} target="_blank" rel="noreferrer noopener">{shareUrl}</a></p>}
-            {res.publication && !shareUrl && <p className="muted">Publicado ({res.publication.visibility === 'public' ? 'público' : 'con enlace'}) el {new Date(res.publication.createdAt).toLocaleString()}.</p>}
             <div className="split">
               <Editor value={source} onChange={setSource} label="Código Mermaid" />
               <div className="pv">
@@ -174,6 +150,9 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
                 {renderErr && <p className="err" role="alert">{renderErr}</p>}
               </div>
             </div>
+            {enviando && (
+              <EnviarACurso id={actual.proyecto.id} titulo={actual.proyecto.titulo} prepare={prepare} onClose={() => setEnviando(false)} />
+            )}
           </>
         )}
       </section>
@@ -183,23 +162,18 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
 
 export function App() {
   const { pref, setPref, effective } = useTheme();
-  const [me, setMe] = useState<Me | undefined>(undefined);
-  const [runOrigin, setRunOrigin] = useState('');
-  const refresh = useCallback(() => { api.session().then(setMe).catch(() => setMe(null)); }, []);
-  useEffect(() => { refresh(); api.meta().then((m) => setRunOrigin(m.runOrigin)).catch(() => setRunOrigin('')); }, [refresh]);
+  const [runOrigin, setRunOrigin] = useState<string | null | undefined>(undefined);
+  useEffect(() => { api.meta().then((m) => setRunOrigin(m.runOrigin), () => setRunOrigin(null)); }, []);
   return (
     <>
       <header className="top">
         <a className="brand" href="/"><span className="mark" aria-hidden="true">F</span>Forge <small>by WillEdTech</small></a>
-        <div className="tools">
-          <ThemeSwitch pref={pref} setPref={setPref} />
-          {me && <button className="link" onClick={() => void api.signOut().then(() => setMe(null), (e: unknown) => alert(describe(e)))}>Salir</button>}
-        </div>
+        <div className="tools"><ThemeSwitch pref={pref} setPref={setPref} /></div>
       </header>
       <main id="contenido">
-        {me === undefined ? <p className="muted">Cargando…</p>
-          : me === null ? <Auth onDone={refresh} />
-          : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} /> : <p className="err">No se pudo cargar la configuración.</p>}
+        {runOrigin === undefined ? <p className="muted">Cargando…</p>
+          : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} />
+          : <p className="err" role="alert">Forge no responde. Revisa que siga abierto (Iniciar Forge.cmd).</p>}
       </main>
     </>
   );
