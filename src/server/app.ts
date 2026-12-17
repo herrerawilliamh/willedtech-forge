@@ -7,9 +7,11 @@ import type { LocalConfig } from './config.js';
 import { registerErrorHandler } from './errors.js';
 import { requireLocalHost, requireSameOrigin } from './guards.js';
 import type { Library } from './library/library.js';
+import { createCourseStore, type CourseStore } from './courses/courses.js';
+import { exportRoutes } from './routes/export.js';
 import { libraryRoutes } from './routes/library.js';
 
-export type Deps = { library: Library; config: LocalConfig; logger?: boolean };
+export type Deps = { library: Library; config: LocalConfig; cursos?: CourseStore; logger?: boolean };
 
 /** CSP del origen app: sin inline, el render de Mermaid vive en el iframe sandbox del origen run. */
 export function appCsp(runOrigin: string) {
@@ -45,6 +47,7 @@ export async function buildApp(d: Deps): Promise<FastifyInstance> {
   await app.register(async (api) => {
     api.addHook('onRequest', requireSameOrigin(config.appOrigin));
     libraryRoutes(api, d.library);
+    exportRoutes(api, d.library, d.cursos ?? createCourseStore(config.libraryRoot));
   });
 
   const indexHtml = config.webDir && existsSync(join(config.webDir, 'index.html'))
