@@ -1,28 +1,24 @@
 # Forge by WillEdTech
 
-Fábrica de recursos interactivos. L1 incluye el esqueleto seguro multi-tenant y Mermaid como primer motor.
+Taller local de recursos para el docente. Forge corre en su PC, guarda los proyectos en una biblioteca de archivos
+y los envía a un curso de Author como paquete `forge-paquete-v1`. Author es quien los muestra y comparte.
+Diseño: `docs/superpowers/specs/2026-12-17-forge-local-paquetes-design.md`.
 
-## Arquitectura (L1)
-- **APP_ORIGIN** (`:8080`): app React, API Fastify (`/api`) y Better Auth (`/api/auth/*`).
-- **RUN_ORIGIN** (`:8081`): motor de render aislado (`/runtime/`) y recursos publicados (`/p/:token/`). Tiene que ser un origen distinto de APP_ORIGIN.
-- **PostgreSQL** con RLS por tenant y SQL explícito (`migrations/`). La app se conecta como `forge_app` (NOBYPASSRLS).
-- Lo publicado es solo PNG validado en el servidor, y la revocación es efectiva desde la petición siguiente.
-- Decisiones: `docs/adr/0001-decisiones-humanas-l1.md` y `docs/adr/0002-correctivos-s11-s14.md`.
+## Arquitectura (modo local)
+- Un proceso Node (≥ 20.19, el mismo que pide Author) escucha solo en `127.0.0.1`.
+- **App** en `http://localhost:8620`: interfaz React y API local (`/api`), que lee y escribe archivos.
+  Solo atiende `Host` `localhost:8620`/`127.0.0.1:8620` (DNS rebinding) y solo acepta escrituras con `Origin: http://localhost:8620` (CSRF).
+- **Motor** en `http://127.0.0.1:8621/runtime/`: render de Mermaid en un iframe `sandbox` sin `allow-same-origin`.
+- **Biblioteca**: `<Documentos>/WillEdTech Forge/<id>/` con `proyecto.json` y `versiones/<n>.json` (sin base de datos).
+- El servidor multi-tenant de L1 (PostgreSQL, cuentas, publicación) quedó en la etiqueta `l1-servidor` (`docs/adr/0004-l1-servidor-congelado.md`).
 
 ## Desarrollo
 ```bash
 npm ci
 npm run typecheck && npm run lint && npm run build && npm test
+npm start          # http://localhost:8620
 ```
-Las pruebas usan PGlite. Para la prueba de concurrencia S12 con PostgreSQL real, define `FORGE_TEST_DATABASE_URL`.
-
-## Despliegue local
-```bash
-cp .env.example .env.local   # completar secretos (Compose se detiene si falta alguno)
-docker compose --env-file .env.local -f deploy/compose.yaml up --build
-```
-Traefik y Dockhand se configuran en la infraestructura compartida de WillEdTech, no en este repositorio.
-Ambientes, proxies de confianza (`TRUST_PROXY`) y recolección de blobs huérfanos: `docs/deploy.md`.
+Variables opcionales: `.env.example` (`FORGE_APP_PORT`, `FORGE_RUN_PORT`, `FORGE_BIBLIOTECA`).
 
 ## Licencia
 Propietaria (`LICENSE`). Avisos de terceros: `npm run licenses` → `THIRD_PARTY_NOTICES.md`.
