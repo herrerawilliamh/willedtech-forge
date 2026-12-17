@@ -44,6 +44,7 @@ const MESSAGES: Record<string, string> = {
   fuente_grande: 'El diagrama es demasiado largo.',
   png_invalido: 'No se pudo generar la imagen del diagrama. Revisa la vista previa e inténtalo de nuevo.',
   paquete_invalido: 'El paquete no pasó la validación.',
+  restauracion_fallida: 'No se pudo enviar y la versión anterior no volvió a su sitio.',
   version_cambio: 'El diagrama cambió mientras se enviaba. Inténtalo de nuevo.',
   bad_host: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
   bad_origin: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',

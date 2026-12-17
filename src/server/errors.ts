@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 /** Errores con código propio (biblioteca, cursos, paquete) → estado HTTP y `{ error: code }`. */
 const CODE_STATUS: Record<string, number> = {
   id_invalido: 400, titulo_invalido: 400, fuente_grande: 400, curso_invalido: 400, paquete_invalido: 400, png_invalido: 400,
-  ya_existe: 409, version_cambio: 409, no_existe: 404,
+  ya_existe: 409, version_cambio: 409, no_existe: 404, restauracion_fallida: 500,
 };
 
 export class HttpError extends Error {

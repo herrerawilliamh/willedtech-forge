@@ -73,7 +73,8 @@ async function previousVersion(dir: string): Promise<string> {
  * Escribe el paquete en `<curso>/public/actividades/forge-<id>/`:
  * 1) todo en un `.tmp` propio, 2) valida, 3) mueve la versión anterior a `respaldos/forge-<id>-v<n>[-k]/`,
  * 4) renombra el `.tmp` al destino. Nunca queda una carpeta a medio escribir en el destino;
- * ante un error se borra solo el `.tmp` propio (y se devuelve la anterior a su sitio si ya se había movido).
+ * ante un error se borra solo el `.tmp` propio (y se devuelve la anterior a su sitio si ya se había movido;
+ * si esa restauración falla, se lanza `restauracion_fallida` con la ruta del respaldo).
  * `curso` debe venir de `checkCourse`.
  */
 export async function writePackage(curso: string, id: string, files: PackageFiles): Promise<{ carpeta: string; respaldo?: string }> {
@@ -109,8 +110,16 @@ export async function writePackage(curso: string, id: string, files: PackageFile
       try {
         await rename(tmp, destino);
       } catch (e) {
-        if (respaldo) await rename(respaldo, destino).catch(() => undefined);
-        respaldo = undefined;
+        if (respaldo) {
+          const r = respaldo;
+          respaldo = undefined;
+          try {
+            await rename(r, destino);
+          } catch {
+            // El destino quedó vacío: no se oculta; se informa dónde quedó la versión anterior para recuperarla.
+            throw new CodedError('restauracion_fallida', [`La versión anterior quedó en ${r}; cópiala a ${destino}.`]);
+          }
+        }
         throw e;
       }
       return respaldo ? { carpeta: destino, respaldo } : { carpeta: destino };

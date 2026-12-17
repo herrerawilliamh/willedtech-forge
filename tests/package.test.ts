@@ -111,6 +111,18 @@ describe('validatePackage rechaza y nombra la causa', () => {
     const files = await build();
     expect(errorsOf(withFiles(files, { 'index.html': html(files).replace(/<meta http-equiv[^>]+>/, '') })).join()).toMatch(/CSP/);
   });
+  it.each([
+    '<meta http-equiv="refresh" content="0;url=https://x/">',
+    "<meta http-equiv='Refresh' content='0; URL=//x'>",
+    '<meta content="0;url=https://x" http-equiv=refresh>',
+    '<meta http-equiv="set-cookie" content="a=b">',
+  ])('http-equiv distinto de la CSP %s', async (frag) => {
+    const files = await build();
+    expect(errorsOf(withFiles(files, { 'index.html': html(files).replace('</head>', `${frag}</head>`) })).join()).toMatch(/http-equiv/);
+  });
+  it('el paquete generado (solo la CSP) sigue siendo válido', async () => {
+    expect(validatePackage(await build()).ok).toBe(true);
+  });
   it('total mayor que 20 MB', async () => {
     expect(MAX_PACKAGE_BYTES).toBe(20 * 1024 * 1024);
     expect(errorsOf(withFiles(await build(), { 'grande.bin': Buffer.alloc(MAX_PACKAGE_BYTES) })).join()).toMatch(/20 MB/);

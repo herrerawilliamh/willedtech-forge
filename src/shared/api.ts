@@ -19,4 +19,3 @@ export type VersionDto = { n: number; creado: string; origen: { forma: 'mermaid'
 export type ProyectoDetalleDto = { proyecto: ProyectoDto; ultima: VersionDto };
 export type CursosDto = { recientes: string[]; encontrados: { ruta: string; nombre: string }[] };
 export type ExportacionDto = { carpeta: string; respaldo?: string; version: number; linea: string };
-

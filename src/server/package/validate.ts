@@ -24,6 +24,8 @@ const FORBIDDEN: [string, RegExp][] = [
   ['window.top', /\bwindow\s*\.\s*top\b/],
   ['window.open', /\bwindow\s*\.\s*open\s*\(/],
 ];
+/** Cualquier `http-equiv` en cualquier etiqueta; el valor puede ir con o sin comillas. */
+const HTTP_EQUIV = /\bhttp-equiv\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 const CSP_META = /<meta\s+http-equiv\s*=\s*["']Content-Security-Policy["']\s+content\s*=\s*"([^"]*)"\s*\/?>/i;
 
 /** Ruta relativa segura: segmentos no vacíos, sin `.`/`..`, sin `\`, `:` ni caracteres de control. */
@@ -74,8 +76,13 @@ export function validatePackage(files: PackageFiles): { ok: true; manifest: Mani
     for (const [name, re] of FORBIDDEN) {
       if (re.test(text)) errores.push(`${ruta}: usa ${name} (no está disponible en el iframe aislado de Author).`);
     }
-    if (/\.html?$/i.test(ruta) && CSP_META.exec(text)?.[1] !== PACKAGE_CSP) {
-      errores.push(`${ruta}: falta la CSP del paquete en <meta http-equiv="Content-Security-Policy">.`);
+    if (/\.html?$/i.test(ruta)) {
+      if (CSP_META.exec(text)?.[1] !== PACKAGE_CSP) {
+        errores.push(`${ruta}: falta la CSP del paquete en <meta http-equiv="Content-Security-Policy">.`);
+      }
+      // Solo se admite la CSP: `refresh` (y cualquier otro http-equiv) puede navegar el frame a la red.
+      const otros = [...text.matchAll(HTTP_EQUIV)].filter((m) => !/^["']?Content-Security-Policy["']?$/i.test(m[1]!));
+      if (otros.length) errores.push(`${ruta}: usa <meta http-equiv="${otros[0]![1]!.replace(/["']/g, '')}"> (solo se admite la CSP del paquete).`);
     }
   }
   return errores.length || !manifest ? { ok: false, errores } : { ok: true, manifest };
