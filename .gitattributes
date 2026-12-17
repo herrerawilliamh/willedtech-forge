@@ -3,3 +3,6 @@
 # migrate-cli): siempre LF, también en un checkout de Windows. El resto conserva lo que hay.
 *.sh text eol=lf
 *.sql text eol=lf
+# Lanzadores de Windows: siempre CRLF (cmd.exe y PowerShell 5.1).
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
