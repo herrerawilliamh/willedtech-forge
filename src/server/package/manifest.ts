@@ -1,12 +1,10 @@
 import { z } from 'zod';
+import { AUTHOR_SANDBOX } from '../../shared/package.js';
 import { ProjectId } from '../library/library.js';
 
 /** Contrato del paquete que Author inserta con `oc-l-web` (spec §6). */
 export const CONTRATO = 'forge-paquete-v1';
-/** CSP de todo index.html exportado (spec §6, regla 2). */
-export const PACKAGE_CSP = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'";
-/** Mismo sandbox del iframe de Author (`template/src/plugins/web.mjs`). */
-export const AUTHOR_SANDBOX = 'allow-scripts allow-forms';
+export { AUTHOR_SANDBOX, PACKAGE_CSP } from '../../shared/package.js';
 
 /** Taxonomía de `products/forge/miniaturas/miniaturas.json`; en v1 se exportan diagrama, interactivo y simulacion. */
 export const TIPOS = ['recurso', 'diagrama', 'arquitectura', 'simulacion', 'interactivo', 'animacion', 'video', 'imagen', 'codigo', 'paquete'] as const;
