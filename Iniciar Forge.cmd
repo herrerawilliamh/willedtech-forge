@@ -15,6 +15,8 @@ if not exist "dist\server\server\main.js" (
   exit /b 1
 )
 
+rem La primera vez crea el acceso directo "Forge", que abre Forge sin mostrar esta ventana.
+if not exist "Forge.lnk" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "scripts\bandeja\crear-acceso-directo.ps1" >nul
 start "" powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "scripts\bandeja\forge-bandeja.ps1"
 exit /b 0
 

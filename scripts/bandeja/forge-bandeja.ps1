@@ -1,6 +1,6 @@
 ﻿# Forge en la bandeja de Windows (junto al reloj), como Pulso y Reuniones en vivo.
 # Arranca el servidor de Forge sin ventana, abre el navegador y deja un icono con «Abrir Forge» y «Salir».
-# Lo lanza «Iniciar Forge.cmd»; corre oculto. Al salir, detiene solo el Forge que arrancó él.
+# Lo lanza el acceso directo «Forge» (sin ventana) o «Iniciar Forge.cmd»; corre oculto. Al salir, detiene solo el Forge que arrancó él.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -13,6 +13,16 @@ function Test-Forge {
 }
 function Show-Aviso([string]$texto) {
   [void][System.Windows.Forms.MessageBox]::Show($texto, 'Forge')
+}
+
+# Lo que antes revisaba el .cmd: Node 20.19 o superior y Forge compilado.
+$node = Get-Command node -ErrorAction SilentlyContinue
+$okNode = $false
+if ($node) { & node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>20||(a===20&&b>=19)?0:1)"; $okNode = $LASTEXITCODE -eq 0 }
+if (-not $okNode) { Show-Aviso 'Instale Node.js 22 o superior desde https://nodejs.org'; exit 1 }
+if (-not (Test-Path (Join-Path $raiz 'dist\server\server\main.js'))) {
+  Show-Aviso 'Forge no está compilado. Abra una terminal en esta carpeta y ejecute: npm run build'
+  exit 1
 }
 
 # Una sola bandeja por puerto: si ya hay una, solo se abre el navegador.
