@@ -196,6 +196,8 @@ describe('cabeceras', () => {
     expect(r.statusCode).toBe(200);
     const csp = String(r.headers['content-security-policy']);
     expect(csp).toContain('frame-src http://127.0.0.1:8621');
+    // Barrera contra la navegación del iframe de la vista (location = url armada): solo puede ir al origen run.
+    expect(/frame-src ([^;]*)/.exec(csp)?.[1]?.trim()).toBe('http://127.0.0.1:8621');
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("script-src 'self'");
     expect(r.body).not.toContain('__CSP_NONCE__');

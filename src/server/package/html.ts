@@ -1,3 +1,4 @@
+import { LEGACY_PACKAGE_CSPS } from '../../shared/package.js';
 import { AUTHOR_SANDBOX, CONTRATO, Manifest, PACKAGE_CSP, type PackageFiles } from './manifest.js';
 
 export type HtmlInput = {
@@ -12,6 +13,8 @@ const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
 /** Inserta la CSP del paquete justo después de `<head>`; sin `<head>`, al inicio (después del doctype, si lo hay). */
 export function withPackageCsp(html: string): string {
+  // El código creado con una CSP anterior del paquete (exacta) se pasa a la actual; cualquier otra la rechaza el validador.
+  for (const old of LEGACY_PACKAGE_CSPS) html = html.split(`content="${old}"`).join(`content="${PACKAGE_CSP}"`);
   if (HAS_CSP.test(html)) return html;
   const head = HEAD.exec(html);
   if (head) {

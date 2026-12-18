@@ -23,7 +23,18 @@ const FORBIDDEN: [string, RegExp][] = [
   ['window.parent', /\bwindow\s*\.\s*parent\b/],
   ['window.top', /\bwindow\s*\.\s*top\b/],
   ['window.open', /\bwindow\s*\.\s*open\s*\(/],
+  // WebRTC no pasa por connect-src: un STUN/TURN armado en JS saldría a la red.
+  ['RTCPeerConnection', /\b(?:webkit)?RTCPeerConnection\b/],
 ];
+/**
+ * Navegar el propio marco (`location = url`, `location.href = url`, `location.assign/replace(url)`) llevaría datos a la red
+ * con una URL armada en JS, y la CSP no lo impide. Es un aviso estático (se puede evadir): la barrera real es el
+ * `frame-src` de quien enmarca. No cuenta `algo.location` de un objeto propio ni `location.hash` (no sale de la página).
+ */
+const NAVEGA = new RegExp(
+  String.raw`(?<![\w$.])(?<!(?:let|const|var)\s+)(?:(?:window|self|globalThis|document|frames)\s*\.\s*)?location\s*` +
+  String.raw`(?:(?:\.\s*(?:href|protocol|host|hostname|port|pathname|search)\s*)?=(?!=)|\.\s*(?:assign|replace)\s*\()`,
+);
 /** Cualquier `http-equiv` en cualquier etiqueta; el valor puede ir con o sin comillas. */
 const HTTP_EQUIV = /\bhttp-equiv\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 const CSP_META = /<meta\s+http-equiv\s*=\s*["']Content-Security-Policy["']\s+content\s*=\s*"([^"]*)"\s*\/?>/i;
@@ -95,6 +106,7 @@ export function validatePackage(files: PackageFiles): { ok: true; manifest: Mani
     for (const [name, re] of FORBIDDEN) {
       if (re.test(text)) errores.push(`${ruta}: usa ${name} (no está disponible en el iframe aislado de Author).`);
     }
+    if (NAVEGA.test(text)) errores.push(`${ruta}: cambia location (el recurso no puede navegar fuera de su página; usa location.hash o muestra el contenido en la misma página).`);
     if (/\.html?$/i.test(ruta)) {
       if (CSP_META.exec(text)?.[1] !== PACKAGE_CSP) {
         errores.push(`${ruta}: falta la CSP del paquete en <meta http-equiv="Content-Security-Policy">.`);

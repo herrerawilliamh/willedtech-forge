@@ -58,6 +58,7 @@ describe('GET /vista/<token>/ (origen run)', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(r.headers['content-security-policy']).toBe(`${PACKAGE_CSP}; frame-ancestors ${APP}`);
+    expect(r.headers['content-security-policy']).toContain("form-action 'none'");
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     expect(r.headers['referrer-policy']).toBe('no-referrer');
