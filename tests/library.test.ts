@@ -152,6 +152,23 @@ describe('resolveLibraryRoot', () => {
   it('usa FORGE_BIBLIOTECA tal cual', () => {
     expect(resolveLibraryRoot({ FORGE_BIBLIOTECA: 'C:/x' })).toBe('C:/x');
   });
+  it('borrar mueve el proyecto a .papelera (recuperable) y deja libre el id', async () => {
+    await lib.create('malo', 'Malo', 'graph TD;A');
+    await lib.remove('malo');
+    expect((await lib.list()).map((p) => p.id)).not.toContain('malo');
+    expect(await codeOf(lib.get('malo'))).toBe('no_existe');
+    const papelera = await readdir(join(root, '.papelera'));
+    expect(papelera).toHaveLength(1);
+    expect(papelera[0]).toMatch(/^malo-\d{8}T\d{6}/);
+    expect(JSON.parse(await readFile(join(root, '.papelera', papelera[0]!, 'versiones', '1.json'), 'utf8')).fuente).toBe('graph TD;A');
+    await lib.create('malo', 'Otra vez', 'graph TD;B'); // el id queda libre
+    await lib.remove('malo');
+    expect(await readdir(join(root, '.papelera'))).toHaveLength(2);
+  });
+  it('borrar un id inexistente o inválido no toca nada', async () => {
+    expect(await codeOf(lib.remove('nada'))).toBe('no_existe');
+    expect(await codeOf(lib.remove('../x'))).toBe('id_invalido');
+  });
   it('sin variable termina en WillEdTech Forge', () => {
     expect(resolveLibraryRoot({}).endsWith('WillEdTech Forge')).toBe(true);
   });

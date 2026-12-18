@@ -30,6 +30,8 @@ export type Library = {
   /** Sin `origen`: conserva la forma de la última versión (salvo plantilla, que exige sus valores). */
   save(id: string, fuente: string, origen?: Origen): Promise<Version>;
   getVersion(id: string, n: number): Promise<Version>;
+  /** Mueve el proyecto a `<root>/.papelera/<id>-<fecha>-<azar>`: se puede recuperar a mano. */
+  remove(id: string): Promise<void>;
 };
 
 export type LibraryErrorCode =
@@ -215,6 +217,15 @@ export function createLibrary(root: string): Library {
       const n = (await versionNumbers(id)).at(-1) ?? v.n;
       if (n > proyecto.version) await writeJsonAtomic(join(dir(id), 'proyecto.json'), { ...proyecto, version: n });
       return v;
+    },
+
+    async remove(id) {
+      id = checkId(id);
+      await readProyecto(id); // no_existe si no es un proyecto de Forge
+      const papelera = join(root, '.papelera');
+      await mkdir(papelera, { recursive: true });
+      const fecha = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+      await rename(dir(id), join(papelera, `${id}-${fecha}-${randomBytes(3).toString('hex')}`));
     },
 
     async getVersion(id, n) {

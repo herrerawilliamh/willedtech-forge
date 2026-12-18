@@ -3,6 +3,7 @@ import type { ProyectoDetalleDto, ProyectoDto, TipoDto, VersionDto } from '../sh
 import { getPlantilla } from '../shared/templates';
 import { api, describe, toBase64 } from './api';
 import { Editor } from './Editor';
+import { Logo, Pictograma } from './marca';
 import { EnviarACurso, type Preparado } from './EnviarACurso';
 import type { EstadoVista } from './estadoVista';
 import { FormularioPlantilla } from './FormularioPlantilla';
@@ -117,6 +118,18 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
     });
   };
 
+  const borrar = () => run(async () => {
+    if (!actual) return;
+    const { id, titulo: t } = actual.proyecto;
+    if (!confirm(`¿Borrar «${t}» de la biblioteca?\n\nQueda en la carpeta .papelera de la biblioteca por si lo necesitas. Las copias ya enviadas a cursos no se tocan.`)) return;
+    await api.borrar(id);
+    setActual(null); setSource(''); setVista(null);
+    setList((l) => l?.filter((p) => p.id !== id) ?? l);
+    history.replaceState(null, '', '/');
+    setMsg(`«${t}» se movió a la papelera.`);
+  });
+
+
   /** Para enviar: diagrama → se guarda y se dibujan las dos imágenes; HTML → la versión guardada que pasó la vista. */
   async function prepare(): Promise<Preparado> {
     if (esHtml) {
@@ -145,7 +158,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
           {list?.map((p) => (
             <li key={p.id}>
               <button className={actual?.proyecto.id === p.id ? 'item on' : 'item'} aria-current={actual?.proyecto.id === p.id ? 'true' : undefined}
-                onClick={() => void open(p.id)} disabled={busy}>{p.titulo}<small>{p.id} · {TIPO_NOMBRE[p.tipo]} · v{p.version}</small></button>
+                onClick={() => void open(p.id)} disabled={busy}><Pictograma tipo={p.tipo} /><span>{p.titulo}<small>{p.id} · {TIPO_NOMBRE[p.tipo]} · v{p.version}</small></span></button>
             </li>
           ))}
           {list === null && !msg && <li className="muted">Cargando…</li>}
@@ -162,6 +175,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
                 <button onClick={() => void guardar()} disabled={busy}>Guardar</button>
                 {origen?.forma === 'plantilla' && <button onClick={pasarACodigo} disabled={busy}>Pasar a código</button>}
                 <button className="primary" onClick={() => setEnviando(true)} disabled={busy || !puedeEnviar}>Enviar a un curso</button>
+                <button className="danger" onClick={() => void borrar()} disabled={busy}>Borrar</button>
               </div>
             </header>
             {motivo && <p className="muted">{motivo}</p>}
@@ -199,13 +213,13 @@ export function App() {
   return (
     <>
       <header className="top">
-        <a className="brand" href="/"><span className="mark" aria-hidden="true">F</span>Forge <small>by WillEdTech</small></a>
+        <a className="brand" href="/" aria-label="WillEdTech Forge, inicio"><Logo /></a>
         <div className="tools"><ThemeSwitch pref={pref} setPref={setPref} /></div>
       </header>
       <main id="contenido">
         {runOrigin === undefined ? <p className="muted">Cargando…</p>
           : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} />
-          : <p className="err" role="alert">Forge no responde. Revisa que siga abierto (Iniciar Forge.cmd).</p>}
+          : <p className="err" role="alert">Forge no responde. Revisa que su icono siga en la bandeja o vuelve a abrir «Iniciar Forge».</p>}
       </main>
     </>
   );

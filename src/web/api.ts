@@ -35,6 +35,7 @@ export const api = {
   guardarCodigo: (id: string, codigo: string, pasarACodigo?: boolean) =>
     call<VersionDto>('PUT', p(id), pasarACodigo ? { codigo, pasarACodigo: true } : { codigo }),
   vista: (html: string) => call<{ url: string }>('PUT', '/api/vista', { html }),
+  borrar: (id: string) => call<void>('DELETE', p(id)),
   cursos: () => call<CursosDto>('GET', '/api/cursos'),
   exportar: (id: string, body: ExportarBody) => call<ExportacionDto>('POST', `${p(id)}/exportar`, body),
 };
@@ -72,6 +73,6 @@ export function describe(e: unknown): string {
     const base = MESSAGES[e.code] ?? `No se pudo completar (${e.code}).`;
     return e.detalles?.length ? `${base} ${e.detalles.join(' ')}` : base;
   }
-  if (e instanceof TypeError) return 'Forge no responde. Revisa que siga abierto (Iniciar Forge.cmd).';
+  if (e instanceof TypeError) return 'Forge no responde. Revisa que su icono siga en la bandeja o vuelve a abrir «Iniciar Forge».';
   return e instanceof Error ? e.message : 'Error inesperado.';
 }

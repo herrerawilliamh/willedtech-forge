@@ -57,4 +57,9 @@ export function libraryRoutes(api: FastifyInstance, library: Library) {
     if (ultima.origen.forma === 'plantilla' && b.pasarACodigo !== true) throw new CodedError('forma_invalida');
     return library.save(req.params.id, b.codigo, { forma: 'codigo' });
   });
+
+  api.delete<{ Params: { id: string } }>('/api/proyectos/:id', async (req, reply) => {
+    await library.remove(req.params.id);
+    return reply.code(204).send();
+  });
 }
