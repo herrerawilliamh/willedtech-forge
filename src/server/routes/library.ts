@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { CrearProyectoBody, GuardarBody } from '../../shared/api.js';
 import { MAX_HTML_BYTES } from '../../shared/package.js';
-import { getPlantilla } from '../../shared/templates/index.js';
+import { getPlantilla, PLANTILLAS } from '../../shared/templates/index.js';
 import { CodedError } from '../courses/courses.js';
 import type { Library, Origen } from '../library/library.js';
 
@@ -24,6 +24,11 @@ function desdePlantilla(id: string, valores: unknown) {
 
 export function libraryRoutes(api: FastifyInstance, library: Library) {
   api.get('/api/proyectos', async () => ({ proyectos: await library.list() }));
+
+  /** Plantillas disponibles con su formulario y valores por defecto (sin el generador). */
+  api.get('/api/plantillas', async () => ({
+    plantillas: Object.values(PLANTILLAS).map(({ id, nombre, tipo, version, campos, defecto }) => ({ id, nombre, tipo, version, campos, defecto })),
+  }));
 
   api.post('/api/proyectos', { bodyLimit: HTML_BODY_LIMIT }, async (req, reply) => {
     const b = CrearProyectoBody.parse(req.body);

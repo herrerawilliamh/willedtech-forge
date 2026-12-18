@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Aceptación de punta a punta de Forge local (hito 1): biblioteca + paquete forge-paquete-v1 en un curso de Author.
+  Aceptación de punta a punta de Forge local (hitos 1 y 2): biblioteca, plantillas y paquetes forge-paquete-v1 en un curso de Author.
 
 .DESCRIPTION
   Imprime una bandera por paso (PASO=PASS|FAIL) y FORGE_LOCAL_VERIFIED=YES solo si todas son PASS.
@@ -9,10 +9,14 @@
     2. NODE20: dist/ arranca en node:20.19 y responde /api/health.
     3. CURSO: curso desechable con el generador de Author (bin\create-openclass-uniminuto-revealjs.mjs).
     4. EXPORT: Forge en el host con FORGE_BIBLIOTECA temporal; crea el proyecto y lo exporta por la API.
-    5. AUTHOR_ESTRUCTURA: pega la línea en la semana y ejecuta npm run test:estructura en el curso.
-    6. SANDBOX: servidor de desarrollo del curso (puerto 8600) y captura con Chrome headless de la diapositiva;
+    5. EXPORT_HTML: crea preguntas-acept desde la plantilla preguntas (defecto de GET /api/plantillas) y lo exporta sin PNG;
+       forge.json debe decir tipo interactivo.
+    6. AUTHOR_ESTRUCTURA: pega las dos líneas (diagrama y preguntas) en la semana y ejecuta npm run test:estructura.
+    7. SANDBOX: servidor de desarrollo del curso (puerto 8600) y captura con Chrome headless de la diapositiva;
        PASS si la zona central tiene más de un color (el diagrama se ve dentro del iframe aislado).
-    7. LIMPIEZA: detiene solo los procesos que inició y borra la carpeta temporal.
+    8. SANDBOX_HTML: igual sobre #/2 (preguntas). Además, la zona reservada (240x64 abajo a la derecha) solo tiene
+       el fondo o los controles grises de Author: ningún píxel saturado (los botones de la plantilla son de color).
+    9. LIMPIEZA: detiene solo los procesos que inició y borra la carpeta temporal.
   No toca %LOCALAPPDATA%\WillEdTech\ForgeLocal ni la biblioteca real de Documentos.
   Nota: el paso 1 corre en contenedor; después, dist/ y node_modules quedan compilados para Linux.
   Para el paso 4 en el host, dist/ debe existir (es JavaScript puro: sirve igual en Windows).
@@ -93,6 +97,7 @@ try {
     -RedirectStandardOutput (Join-Path $tmp 'forge.out.txt') -RedirectStandardError (Join-Path $tmp 'forge.err.txt')
   $procs += $forge
   $linea = $null
+  $lineaHtml = $null
   if (Wait-Http 'http://localhost:8620/api/health') {
     $h = @{ Origin = 'http://localhost:8620' }
     $crear = ConvertTo-Json @{ id = 'acept'; titulo = 'Aceptación'; fuente = 'graph TD;A-->B' }
@@ -105,22 +110,43 @@ try {
     $linea = $r.linea
     $manifest = Join-Path $curso 'public\actividades\forge-acept\forge.json'
     Flag 'EXPORT' ((Test-Path $manifest) -and ((Get-Content $manifest -Raw | ConvertFrom-Json).contrato -eq 'forge-paquete-v1'))
+
+    # 5. Recurso HTML desde la plantilla de preguntas (sin PNG)
+    try {
+      $pl = (Invoke-RestMethod -Uri 'http://localhost:8620/api/plantillas').plantillas | Where-Object { $_.id -eq 'preguntas' }
+      $crearHtml = ConvertTo-Json -Depth 10 @{ id = 'preguntas-acept'; titulo = 'Preguntas de aceptación'; plantilla = 'preguntas'; valores = $pl.defecto }
+      Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos' -Headers $h -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes($crearHtml)) | Out-Null
+      $bodyHtml = ConvertTo-Json @{ curso = $curso; descripcion = 'Preguntas de repaso con retroalimentación' }
+      $rh = Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos/preguntas-acept/exportar' -Headers $h `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bodyHtml))
+      $lineaHtml = $rh.linea
+      $mh = Join-Path $curso 'public\actividades\forge-preguntas-acept\forge.json'
+      $html = Join-Path $curso 'public\actividades\forge-preguntas-acept\index.html'
+      $okHtml = (Test-Path $mh) -and ((Get-Content $mh -Raw | ConvertFrom-Json).tipo -eq 'interactivo') -and
+        -not ((Get-Content $html -Raw -Encoding UTF8).Contains('forge-sonda'))
+      Flag 'EXPORT_HTML' $okHtml
+    } catch {
+      Add-Content -Path $log -Value $_.ToString()
+      Flag 'EXPORT_HTML' $false $_.Exception.Message
+    }
   } else {
     Get-Content (Join-Path $tmp 'forge.out.txt'), (Join-Path $tmp 'forge.err.txt') -ErrorAction SilentlyContinue | Add-Content -Path $log
     Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8620 (salida de Forge en el registro)'
   }
 
-  # 5. Verificación de Author con la línea pegada como segunda diapositiva
+  # 6. Verificación de Author: diagrama como segunda diapositiva y preguntas como tercera
   $semana = Get-ChildItem (Join-Path $curso 'semanas') -Filter '*_semana1.md' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($linea -and $semana) {
     $md = [IO.File]::ReadAllText($semana.FullName)
     $i = $md.IndexOf("`n---")
     $slide = "`n---`n`n## Aceptación`n$linea`n`nNotes:`nRecurso de Forge forge-acept."
+    if ($lineaHtml) { $slide += "`n---`n`n## Preguntas`n$lineaHtml`n`nNotes:`nRecurso de Forge forge-preguntas-acept." }
     [IO.File]::WriteAllText($semana.FullName, $md.Insert($i, $slide), (New-Object Text.UTF8Encoding $false))
     Flag 'AUTHOR_ESTRUCTURA' (Run 'npm.cmd' @('run', 'test:estructura') $curso)
   } else { Flag 'AUTHOR_ESTRUCTURA' $false 'sin línea o sin semana' }
 
-  # 6. Captura del iframe aislado de Author
+  # 7 y 8. Capturas del iframe aislado de Author
   if (-not $Chrome) {
     $Chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
       "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -145,20 +171,47 @@ try {
       }
       if (Test-Path $shot) { Copy-Item $shot (Join-Path ([IO.Path]::GetTempPath()) "forge-local-sandbox-$id.png") }
       Flag 'SANDBOX' $ok
-    } else { Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8600 (¿puerto ocupado?)' }
-  } else { Flag 'SANDBOX' $false 'sin Chrome o sin semana' }
+
+      # 8. Preguntas (#/2): se ve y deja libre la zona reservada de Author.
+      $shot2 = Join-Path $tmp 'sandbox-html.png'
+      $ok2 = $false; $detalle2 = ''
+      if ($lineaHtml) {
+        Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome2')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot2", "http://localhost:8600/semanas/$nombre/#/2") $tmp | Out-Null
+        for ($i = 0; $i -lt 45 -and -not (Test-Path $shot2); $i++) { Start-Sleep -Seconds 1 }
+        Start-Sleep -Seconds 3
+        if (Test-Path $shot2) {
+          $bmp = [Drawing.Bitmap]::FromFile($shot2); $colors = @{}; $saturados = 0
+          for ($x = 320; $x -lt 960; $x += 16) { for ($y = 180; $y -lt 540; $y += 16) { $colors[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
+          # Zona reservada: 240x64 abajo a la derecha del lienzo de 1280x720.
+          for ($x = $bmp.Width - 240; $x -lt $bmp.Width; $x += 2) { for ($y = $bmp.Height - 64; $y -lt $bmp.Height; $y += 2) {
+            $c = $bmp.GetPixel($x, $y)
+            $sat = [Math]::Max([Math]::Max($c.R, $c.G), $c.B) - [Math]::Min([Math]::Min($c.R, $c.G), $c.B)
+            if ($sat -gt 48) { $saturados++ }
+          } }
+          $bmp.Dispose()
+          $ok2 = ($colors.Count -gt 1) -and ($saturados -eq 0)
+          $detalle2 = "colores centro=$($colors.Count); píxeles de color en la zona reservada=$saturados"
+          Copy-Item $shot2 (Join-Path ([IO.Path]::GetTempPath()) "forge-local-sandbox-html-$id.png")
+        } else { $detalle2 = 'sin captura' }
+      } else { $detalle2 = 'sin línea del recurso HTML' }
+      Flag 'SANDBOX_HTML' $ok2 $detalle2
+    } else {
+      Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8600 (¿puerto ocupado?)'
+      Flag 'SANDBOX_HTML' $false 'el curso no respondió'
+    }
+  } else { Flag 'SANDBOX' $false 'sin Chrome o sin semana'; Flag 'SANDBOX_HTML' $false 'sin Chrome o sin semana' }
 } catch {
   Add-Content -Path $log -Value $_.ToString()
   Write-Host "ERROR: $($_.Exception.Message)"
 } finally {
-  # 7. Limpieza: solo lo que inició este script
+  # 9. Limpieza: solo lo que inició este script
   foreach ($p in $procs) { if ($p -and -not $p.HasExited) { & taskkill /PID $p.Id /T /F *> $null } }
   Remove-Item Env:FORGE_BIBLIOTECA -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 1
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   Flag 'LIMPIEZA' (-not (Test-Path $tmp))
 }
-$all = @('CTR_CHECKS', 'NODE20', 'CURSO', 'EXPORT', 'AUTHOR_ESTRUCTURA', 'SANDBOX', 'LIMPIEZA') | ForEach-Object { $flags.Contains($_) -and $flags[$_] -eq 'PASS' }
+$all = @('CTR_CHECKS', 'NODE20', 'CURSO', 'EXPORT', 'EXPORT_HTML', 'AUTHOR_ESTRUCTURA', 'SANDBOX', 'SANDBOX_HTML', 'LIMPIEZA') | ForEach-Object { $flags.Contains($_) -and $flags[$_] -eq 'PASS' }
 Write-Host ("FORGE_LOCAL_VERIFIED=" + $(if ($all -notcontains $false) { 'YES' } else { 'NO' }))
 Write-Host "Registro: $log"
 if ($all -contains $false) { exit 1 }

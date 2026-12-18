@@ -17,6 +17,19 @@ Doble clic en `Iniciar Forge.cmd`: comprueba Node ≥ 20.19, arranca Forge (o re
 Tras «Enviar a un curso», Forge escribe `<curso>\public\actividades\forge-<id>\` (la versión anterior va a `<curso>\respaldos\`)
 y muestra la línea `oc-l-web` para pegar en la semana de Author. Aceptación de punta a punta: `docs/acceptance.md`.
 
+## Crear un recurso
+«Nuevo recurso» ofrece cuatro formas; todas pasan por la misma validación antes de salir hacia Author:
+
+- **Diagrama (Mermaid):** se escribe el código y se exporta con dos imágenes (claro y oscuro).
+- **Péndulo** y **Preguntas con retroalimentación:** se llena un formulario; Forge genera el HTML al guardar.
+  «Pasar a código» convierte el recurso en HTML editable (después no se vuelve al formulario).
+- **Código HTML:** se pega o se escribe un `index.html` autocontenido (máximo 1 MB, sin red: la CSP del paquete bloquea
+  `fetch` y los recursos externos, y el validador rechaza `src`/`href` hacia internet nombrando la URL).
+
+Los recursos HTML se ven en una **vista previa igual a la de Author** (iframe `sandbox="allow-scripts allow-forms"` del origen
+`127.0.0.1:8621`, 1280×720) con una sonda que informa errores, bloqueos de CSP y controles dentro de la zona reservada de Author
+(240×64 abajo a la derecha). «Enviar a un curso» solo se activa cuando la vista está «Lista para Author». La sonda nunca va en el paquete.
+
 ## Desarrollo
 ```bash
 npm ci

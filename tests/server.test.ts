@@ -164,6 +164,15 @@ describe('recursos HTML: plantillas y código (hito 2)', () => {
     expect(ok.json()).toMatchObject({ tipo: 'interactivo' });
   });
 
+  it('GET /api/plantillas da campos y defecto', async () => {
+    const r = await app.inject({ url: '/api/plantillas', headers: H });
+    expect(r.statusCode).toBe(200);
+    const ps = r.json().plantillas as { id: string; defecto: unknown; generar?: unknown }[];
+    expect(ps.map((p) => p.id).sort()).toEqual(['pendulo', 'preguntas']);
+    expect(ps.find((p) => p.id === 'preguntas')!.defecto).toEqual(PLANTILLAS.preguntas!.defecto);
+    expect(r.headers['cache-control']).toBe('no-store');
+  });
+
   it('las rutas nuevas sin Origin → 403', async () => {
     expect((await post({ id: 'h2-x', titulo: 'P', plantilla: 'pendulo', valores: defecto }, H)).statusCode).toBe(403);
     expect((await post({ id: 'h2-x', titulo: 'P', tipo: 'interactivo', codigo: '<p>' }, H)).statusCode).toBe(403);
