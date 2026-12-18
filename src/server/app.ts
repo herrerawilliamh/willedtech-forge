@@ -10,8 +10,11 @@ import type { Library } from './library/library.js';
 import { createCourseStore, type CourseStore } from './courses/courses.js';
 import { exportRoutes } from './routes/export.js';
 import { libraryRoutes } from './routes/library.js';
+import { vistaApiRoutes, vistaRunRoutes } from './routes/vista.js';
+import { createVistaStore, type VistaStore } from './vista/store.js';
 
-export type Deps = { library: Library; config: LocalConfig; cursos?: CourseStore; logger?: boolean };
+/** `vistas`: el mismo almacén para la app (PUT /api/vista) y el motor (GET /vista/<token>/). */
+export type Deps = { library: Library; config: LocalConfig; cursos?: CourseStore; vistas?: VistaStore; logger?: boolean };
 
 /** CSP del origen app: sin inline, el render de Mermaid vive en el iframe sandbox del origen run. */
 export function appCsp(runOrigin: string) {
@@ -48,6 +51,7 @@ export async function buildApp(d: Deps): Promise<FastifyInstance> {
     api.addHook('onRequest', requireSameOrigin(config.appOrigin));
     libraryRoutes(api, d.library);
     exportRoutes(api, d.library, d.cursos ?? createCourseStore(config.libraryRoot));
+    vistaApiRoutes(api, d.vistas ?? createVistaStore(), config);
   });
 
   const indexHtml = config.webDir && existsSync(join(config.webDir, 'index.html'))
@@ -62,7 +66,7 @@ export async function buildApp(d: Deps): Promise<FastifyInstance> {
 }
 
 /** Origen run (http://127.0.0.1:<run>): solo el motor de render aislado. Nunca sirve la app ni la API. */
-export async function buildRunApp(d: { config: LocalConfig; logger?: boolean }): Promise<FastifyInstance> {
+export async function buildRunApp(d: { config: LocalConfig; vistas?: VistaStore; logger?: boolean }): Promise<FastifyInstance> {
   const { config } = d;
   const app = Fastify({ logger: d.logger ?? false, bodyLimit: 1024 });
   registerErrorHandler(app);
@@ -81,6 +85,7 @@ export async function buildRunApp(d: { config: LocalConfig; logger?: boolean }):
       },
     });
   }
+  vistaRunRoutes(app, d.vistas ?? createVistaStore(), config);
   app.setNotFoundHandler((_req, reply) => reply.code(404).headers(RUN_HEADERS).header('cache-control', 'no-store').send({ error: 'not_found' }));
   return app;
 }

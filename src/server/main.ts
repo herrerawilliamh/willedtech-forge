@@ -2,11 +2,13 @@ import { resolve } from 'node:path';
 import { buildApp, buildRunApp } from './app.js';
 import { loadLocalConfig } from './config.js';
 import { createLibrary } from './library/library.js';
+import { createVistaStore } from './vista/store.js';
 
 const config = { ...loadLocalConfig(), webDir: resolve(import.meta.dirname, '../../web'), runtimeDir: resolve(import.meta.dirname, '../../runtime') };
 const library = createLibrary(config.libraryRoot);
-const app = await buildApp({ library, config, logger: true });
-const run = await buildRunApp({ config, logger: true });
+const vistas = createVistaStore();
+const app = await buildApp({ library, config, vistas, logger: true });
+const run = await buildRunApp({ config, vistas, logger: true });
 
 try {
   // Solo loopback: Forge es para el docente en su propio PC.
