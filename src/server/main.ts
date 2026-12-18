@@ -10,7 +10,8 @@ const run = await buildRunApp({ config, logger: true });
 
 try {
   // Solo loopback: Forge es para el docente en su propio PC.
-  await app.listen({ host: '127.0.0.1', port: config.appPort });
+  // 'localhost' = ::1 y 127.0.0.1: en Windows localhost resuelve primero a ::1 y, sin escucha ahí, la conexión se cuelga.
+  await app.listen({ host: 'localhost', port: config.appPort });
   await run.listen({ host: '127.0.0.1', port: config.runPort });
 } catch (e) {
   await Promise.allSettled([app.close(), run.close()]);

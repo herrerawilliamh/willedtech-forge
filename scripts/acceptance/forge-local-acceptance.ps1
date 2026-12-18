@@ -45,6 +45,8 @@ function Flag([string]$name, [bool]$ok, [string]$detail = '') {
 }
 function Run([string]$file, [string[]]$argv, [string]$cwd) {
   Push-Location $cwd
+  # En PS 5.1 con 'Stop', cualquier línea en stderr de un programa nativo (p. ej. avisos de npm) aborta el script.
+  $ErrorActionPreference = 'Continue'
   try { & $file @argv *>> $log; return ($LASTEXITCODE -eq 0) } finally { Pop-Location }
 }
 function Wait-Http([string]$url, [int]$seconds = 30) {
@@ -74,7 +76,7 @@ try {
 
   # 2. dist/ en Node 20.19 (en el mismo contenedor)
   if ($SkipContainer) { Flag 'NODE20' $true 'omitido (-SkipContainer)' } else {
-    $probe = "node dist/server/server/main.js & sleep 3; node -e `"fetch('http://127.0.0.1:8620/api/health',{headers:{host:'localhost:8620'}}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))`""
+    $probe = 'node dist/server/server/main.js & node scripts/acceptance/health-probe.mjs'
     $ok = Run 'docker' @('run', '--rm', '-v', "${Repo}:/app", '-w', '/app', '-e', 'FORGE_BIBLIOTECA=/tmp/b', 'node:20.19-bookworm-slim', 'sh', '-c', $probe) $Repo
     Flag 'NODE20' $ok
   }
@@ -87,7 +89,8 @@ try {
 
   # 4. Forge en el host + exportación por la API
   $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib'
-  $forge = Start-Process -FilePath 'node' -ArgumentList 'dist\server\server\main.js' -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
+  $forge = Start-Process -FilePath 'node' -ArgumentList 'dist\server\server\main.js' -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput (Join-Path $tmp 'forge.out.txt') -RedirectStandardError (Join-Path $tmp 'forge.err.txt')
   $procs += $forge
   $linea = $null
   if (Wait-Http 'http://localhost:8620/api/health') {
@@ -102,7 +105,10 @@ try {
     $linea = $r.linea
     $manifest = Join-Path $curso 'public\actividades\forge-acept\forge.json'
     Flag 'EXPORT' ((Test-Path $manifest) -and ((Get-Content $manifest -Raw | ConvertFrom-Json).contrato -eq 'forge-paquete-v1'))
-  } else { Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8620' }
+  } else {
+    Get-Content (Join-Path $tmp 'forge.out.txt'), (Join-Path $tmp 'forge.err.txt') -ErrorAction SilentlyContinue | Add-Content -Path $log
+    Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8620 (salida de Forge en el registro)'
+  }
 
   # 5. Verificación de Author con la línea pegada como segunda diapositiva
   $semana = Get-ChildItem (Join-Path $curso 'semanas') -Filter '*_semana1.md' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -125,7 +131,11 @@ try {
     $nombre = [IO.Path]::GetFileNameWithoutExtension($semana.Name)
     $shot = Join-Path $tmp 'sandbox.png'
     if (Wait-Http "http://localhost:8600/semanas/$nombre/" 60) {
-      & $Chrome --headless=new --disable-gpu --hide-scrollbars --window-size=1280,720 --virtual-time-budget=8000 "--screenshot=$shot" "http://localhost:8600/semanas/$nombre/#/1" *>> $log
+      # Perfil propio: con el Chrome del usuario abierto, el perfil por defecto delega en él y no hay captura.
+      Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot", "http://localhost:8600/semanas/$nombre/#/1") $tmp | Out-Null
+      # En Windows chrome.exe devuelve el control enseguida y escribe la captura después.
+      for ($i = 0; $i -lt 45 -and -not (Test-Path $shot); $i++) { Start-Sleep -Seconds 1 }
+      Start-Sleep -Seconds 3
       Add-Type -AssemblyName System.Drawing
       $ok = $false
       if (Test-Path $shot) {
@@ -133,6 +143,7 @@ try {
         for ($x = 320; $x -lt 960; $x += 16) { for ($y = 180; $y -lt 540; $y += 16) { $colors[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
         $bmp.Dispose(); $ok = $colors.Count -gt 1
       }
+      if (Test-Path $shot) { Copy-Item $shot (Join-Path ([IO.Path]::GetTempPath()) "forge-local-sandbox-$id.png") }
       Flag 'SANDBOX' $ok
     } else { Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8600 (¿puerto ocupado?)' }
   } else { Flag 'SANDBOX' $false 'sin Chrome o sin semana' }
