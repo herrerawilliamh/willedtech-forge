@@ -40,7 +40,9 @@ if (-not (Test-Forge)) {
 }
 Start-Process $url
 
-$png = New-Object System.Drawing.Bitmap (Join-Path $PSScriptRoot 'forge.png')
+# Monograma de Forge: tinta oscura si la barra de tareas es clara, blanca si es oscura (SystemUsesLightTheme).
+$claro = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue).SystemUsesLightTheme -eq 1
+$png = New-Object System.Drawing.Bitmap (Join-Path $PSScriptRoot $(if ($claro) { 'forge-claro.png' } else { 'forge-oscuro.png' }))
 $icono = New-Object System.Windows.Forms.NotifyIcon
 $icono.Icon = [System.Drawing.Icon]::FromHandle($png.GetHicon())
 $icono.Text = 'Forge by WillEdTech'

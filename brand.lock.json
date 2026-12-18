@@ -41,6 +41,16 @@
       "from": "products/forge/pictogramas/recurso.svg",
       "to": "src/web/brand/pictogramas/recurso.svg",
       "sha256": "a7876e74519e2477c47067678bcda000023868c8248a1ae2bb92dfe1e1b7c156"
+    },
+    {
+      "from": "products/forge/forge-marca.svg",
+      "to": "scripts/bandeja/forge-marca.svg",
+      "sha256": "26ec0adeef8e37e3eb8367db58331bde645c0b4c37911e9b787b7365a676c593"
+    },
+    {
+      "from": "products/forge/forge-marca-negativo.svg",
+      "to": "scripts/bandeja/forge-marca-negativo.svg",
+      "sha256": "8ff6fba7957aa664b569d5461dfe9fb6303ca98478717d1b785286d647545de5"
     }
   ]
 }
