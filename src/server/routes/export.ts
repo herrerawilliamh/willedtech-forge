@@ -4,6 +4,8 @@ import { checkCourse, CodedError, type CourseStore, writePackage } from '../cour
 import type { Library } from '../library/library.js';
 import { PngError } from '../modules/png/validate.js';
 import { buildDiagramPackage } from '../package/diagram.js';
+import { buildHtmlPackage } from '../package/html.js';
+import { validatePackage } from '../package/validate.js';
 import { authorLine } from '../package/manifest.js';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -22,18 +24,32 @@ export function exportRoutes(api: FastifyInstance, library: Library, cursos: Cou
     const b = ExportarBody.parse(req.body);
     // Primero el curso: si no es un curso de Author no se hace nada más.
     const curso = await checkCourse(b.curso);
-    const { proyecto } = await library.get(req.params.id);
+    const { proyecto, ultima } = await library.get(req.params.id);
     if (b.version !== undefined && b.version !== proyecto.version) throw new CodedError('version_cambio');
+    const exportado = new Date().toISOString();
     let files;
-    try {
-      files = await buildDiagramPackage({
+    if (proyecto.tipo === 'diagrama') {
+      if (!('claro' in b)) throw new CodedError('cuerpo_invalido');
+      try {
+        files = await buildDiagramPackage({
+          id: proyecto.id, titulo: proyecto.titulo, descripcion: b.descripcion, version: proyecto.version,
+          claro: decodePng(b.claro), oscuro: decodePng(b.oscuro), exportado,
+        });
+      } catch (e) {
+        if (e instanceof PngError) throw new CodedError('png_invalido');
+        throw e;
+      }
+    } else {
+      // Un recurso HTML no lleva imágenes: si llegan, el cliente se confundió de tipo.
+      if ('claro' in b) throw new CodedError('cuerpo_invalido');
+      files = buildHtmlPackage({
         id: proyecto.id, titulo: proyecto.titulo, descripcion: b.descripcion, version: proyecto.version,
-        claro: decodePng(b.claro), oscuro: decodePng(b.oscuro), exportado: new Date().toISOString(),
+        tipo: proyecto.tipo, html: ultima.fuente, exportado,
       });
-    } catch (e) {
-      if (e instanceof PngError) throw new CodedError('png_invalido');
-      throw e;
     }
+    // writePackage vuelve a validar; aquí se valida antes para no tocar el curso si el paquete no cumple.
+    const v = validatePackage(files);
+    if (!v.ok) throw new CodedError('paquete_invalido', v.errores);
     const { carpeta, respaldo } = await writePackage(curso, proyecto.id, files);
     await cursos.recordar(curso);
     return { carpeta, ...(respaldo ? { respaldo } : {}), version: proyecto.version, linea: authorLine(proyecto.id) };

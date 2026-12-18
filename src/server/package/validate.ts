@@ -28,6 +28,25 @@ const FORBIDDEN: [string, RegExp][] = [
 const HTTP_EQUIV = /\bhttp-equiv\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 const CSP_META = /<meta\s+http-equiv\s*=\s*["']Content-Security-Policy["']\s+content\s*=\s*"([^"]*)"\s*\/?>/i;
 
+/** Las expresiones de EXTERNAL terminan justo en `//` o en `http(s):`: de ahí sale la URL que se nombra en el error. */
+const URL_START = /(?:[a-z][a-z0-9+.-]*:)?\/\/$|https?:$/i;
+const URL_REST = /^[^\s"'`()<>,]*/;
+const MAX_URLS = 5;
+
+/** URLs externas encontradas (distintas, máx. 5) para que el docente sepa qué quitar. */
+function externalUrls(text: string): string[] {
+  const urls = new Set<string>();
+  for (const re of EXTERNAL) {
+    for (const m of text.matchAll(new RegExp(re.source, `${re.flags}g`))) {
+      const end = m.index + m[0].length;
+      const url = `${URL_START.exec(m[0])?.[0] ?? ''}${URL_REST.exec(text.slice(end))?.[0] ?? ''}`.slice(0, 200);
+      urls.add(url || m[0].slice(0, 80));
+      if (urls.size >= MAX_URLS) return [...urls];
+    }
+  }
+  return [...urls];
+}
+
 /** Ruta relativa segura: segmentos no vacíos, sin `.`/`..`, sin `\`, `:` ni caracteres de control. */
 function pathProblem(p: string): string | null {
   if (!p) return 'ruta vacía';
@@ -72,7 +91,7 @@ export function validatePackage(files: PackageFiles): { ok: true; manifest: Mani
   for (const [ruta, buf] of files) {
     if (!/\.(html?|js|mjs|css)$/i.test(ruta)) continue;
     const text = buf.toString('utf8');
-    if (EXTERNAL.some((re) => re.test(text))) errores.push(`${ruta}: usa una URL externa (en v1 el paquete no puede usar la red).`);
+    for (const url of externalUrls(text)) errores.push(`${ruta}: usa una URL externa: ${url} (en v1 el paquete no puede usar la red).`);
     for (const [name, re] of FORBIDDEN) {
       if (re.test(text)) errores.push(`${ruta}: usa ${name} (no está disponible en el iframe aislado de Author).`);
     }

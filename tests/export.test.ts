@@ -8,6 +8,7 @@ import { loadLocalConfig } from '../src/server/config.js';
 import { checkCourse, createCourseStore, writePackage } from '../src/server/courses/courses.js';
 import { createLibrary } from '../src/server/library/library.js';
 import { buildDiagramPackage } from '../src/server/package/diagram.js';
+import { PLANTILLAS } from '../src/shared/templates/index.js';
 import { makePng } from './helpers/png.js';
 
 const H = { host: 'localhost:8620' };
@@ -109,6 +110,45 @@ describe('exportar a un curso de Author', () => {
     const r = await app.inject({ url: '/api/cursos', headers: H });
     expect(r.headers['cache-control']).toBe('no-store');
     expect(r.json().recientes).toEqual([curso]);
+  });
+});
+
+describe('exportar recursos HTML (hito 2)', () => {
+  const exportarHtml = (id: string, body: Record<string, unknown> = {}) =>
+    app.inject({ method: 'POST', url: `/api/proyectos/${id}/exportar`, headers: W, payload: { curso, descripcion: 'Simulación del péndulo', ...body } });
+  const crear = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/proyectos', headers: W, payload });
+
+  it('exporta una simulación sin PNG y responde con la línea', async () => {
+    expect((await crear({ id: 'pend-h', titulo: 'Péndulo', plantilla: 'pendulo', valores: PLANTILLAS.pendulo!.defecto })).statusCode).toBe(201);
+    const r = await exportarHtml('pend-h');
+    expect(r.statusCode).toBe(200);
+    expect(r.json().linea).toContain('actividades/forge-pend-h/index.html');
+    const dir = join(curso, 'public', 'actividades', 'forge-pend-h');
+    expect((await readdir(dir)).sort()).toEqual(['forge.json', 'index.html']);
+    expect(JSON.parse(await readFile(join(dir, 'forge.json'), 'utf8'))).toMatchObject({ tipo: 'simulacion', id: 'pend-h', version: 1 });
+    const html = await readFile(join(dir, 'index.html'), 'utf8');
+    expect(html).not.toContain('forge-sonda');
+  });
+
+  it('simulación con claro/oscuro → 400 cuerpo_invalido; diagrama sin PNG → 400 cuerpo_invalido', async () => {
+    await crear({ id: 'pend-h', titulo: 'Péndulo', plantilla: 'pendulo', valores: PLANTILLAS.pendulo!.defecto });
+    const r = await exportarHtml('pend-h', { claro: png, oscuro: png });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toEqual({ error: 'cuerpo_invalido' });
+    const d = await exportarHtml('pendulo');
+    expect(d.statusCode).toBe(400);
+    expect(d.json()).toEqual({ error: 'cuerpo_invalido' });
+    expect(await listActividades()).toEqual([]);
+  });
+
+  it('código con un CDN → 400 paquete_invalido con la URL y nada escrito', async () => {
+    await crear({ id: 'cdn', titulo: 'CDN', tipo: 'interactivo', codigo: '<script src="https://cdn.jsdelivr.net/npm/x"></script>' });
+    const r = await exportarHtml('cdn');
+    expect(r.statusCode).toBe(400);
+    const body = r.json();
+    expect(body.error).toBe('paquete_invalido');
+    expect(body.errores.some((e: string) => e.includes('https://cdn.jsdelivr.net/npm/x'))).toBe(true);
+    expect(await listActividades()).toEqual([]);
   });
 });
 

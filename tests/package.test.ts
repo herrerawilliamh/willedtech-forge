@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildDiagramPackage } from '../src/server/package/diagram.js';
 import { PACKAGE_CSP, Manifest, type PackageFiles } from '../src/server/package/manifest.js';
 import { MAX_PACKAGE_BYTES, validatePackage } from '../src/server/package/validate.js';
+import { buildHtmlPackage } from '../src/server/package/html.js';
+import { PLANTILLAS } from '../src/shared/templates/index.js';
 import { makePng } from './helpers/png.js';
 
 const base = {
@@ -126,5 +128,50 @@ describe('validatePackage rechaza y nombra la causa', () => {
   it('total mayor que 20 MB', async () => {
     expect(MAX_PACKAGE_BYTES).toBe(20 * 1024 * 1024);
     expect(errorsOf(withFiles(await build(), { 'grande.bin': Buffer.alloc(MAX_PACKAGE_BYTES) })).join()).toMatch(/20 MB/);
+  });
+});
+
+describe('buildHtmlPackage (hito 2)', () => {
+  const htmlBase = { id: 'quiz', titulo: 'Quiz', descripcion: 'Preguntas de repaso', version: 1, tipo: 'interactivo' as const, exportado: '2026-12-18T10:00:00.000Z' };
+
+  it('la plantilla de preguntas pasa el validador como interactivo', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: PLANTILLAS.preguntas!.generar(PLANTILLAS.preguntas!.defecto) });
+    expect(validatePackage(files)).toMatchObject({ ok: true, manifest: { tipo: 'interactivo' } });
+    expect(manifestOf(files).tipo).toBe('interactivo');
+  });
+
+  it('la plantilla del péndulo pasa el validador como simulación', () => {
+    const files = buildHtmlPackage({ ...htmlBase, tipo: 'simulacion', html: PLANTILLAS.pendulo!.generar(PLANTILLAS.pendulo!.defecto) });
+    expect(validatePackage(files)).toMatchObject({ ok: true, manifest: { tipo: 'simulacion' } });
+  });
+
+  it('un HTML sin <head> ni CSP termina con la CSP y pasa', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: '<!doctype html><p>Hola</p>' });
+    expect(html(files)).toBe(`<!doctype html>\n<meta http-equiv="Content-Security-Policy" content="${PACKAGE_CSP}">\n<p>Hola</p>`);
+    expect(validatePackage(files).ok).toBe(true);
+    expect(html(buildHtmlPackage({ ...htmlBase, html: '<p>x</p>' })).startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true);
+  });
+
+  it('con <head> la CSP va justo después', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: '<html><head lang="es"><title>t</title></head><body>x</body></html>' });
+    expect(html(files)).toContain(`<head lang="es">\n<meta http-equiv="Content-Security-Policy" content="${PACKAGE_CSP}"><title>`);
+    expect(validatePackage(files).ok).toBe(true);
+  });
+
+  it('otra CSP no se reemplaza: la rechaza el validador', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: `<head><meta http-equiv="Content-Security-Policy" content="default-src *"></head>` });
+    expect(errorsOf(files).join()).toMatch(/CSP/);
+  });
+
+  it('<script src> de un CDN → rechazado con la URL en el mensaje', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: '<p>x</p><script src="https://cdn.example/x.js"></script>' });
+    expect(errorsOf(files).some((e) => e.includes('https://cdn.example/x.js'))).toBe(true);
+  });
+
+  it('fetch() dinámico no lo detecta el validador: lo bloquea la CSP (connect-src none), que sale intacta', () => {
+    const files = buildHtmlPackage({ ...htmlBase, html: "<script>fetch('https://x')</script>" });
+    expect(validatePackage(files).ok).toBe(true);
+    expect(html(files)).toContain(`content="${PACKAGE_CSP}"`);
+    expect(PACKAGE_CSP).toContain("connect-src 'none'");
   });
 });

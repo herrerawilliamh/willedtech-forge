@@ -18,14 +18,21 @@ export const GuardarBody = z.union([
   z.object({ codigo: z.string(), pasarACodigo: z.boolean().optional() }).strict(),
 ]);
 
-/** PNG en base64 (≤2 MB decodificado; el servidor los revalida). `version`: la que se dibujó (409 si cambió). */
-export const ExportarBody = z.object({
+const ExportarComun = {
   curso: z.string().max(1000),
   descripcion: z.string().trim().min(1).max(1000),
+  version: z.number().int().min(1).optional(),
+};
+/** Diagrama: PNG en base64 (≤2 MB decodificado; el servidor los revalida). `version`: la que se dibujó (409 si cambió). */
+export const ExportarDiagramaBody = z.object({
+  ...ExportarComun,
   claro: z.string().max(2_800_000),
   oscuro: z.string().max(2_800_000),
-  version: z.number().int().min(1).optional(),
 }).strict();
+/** Recurso HTML (interactivo/simulación): sin imágenes; el HTML sale de la biblioteca. */
+export const ExportarHtmlBody = z.object(ExportarComun).strict();
+export const ExportarBody = z.union([ExportarDiagramaBody, ExportarHtmlBody]);
+export type ExportarBody = z.infer<typeof ExportarBody>;
 
 export type TipoDto = 'diagrama' | 'interactivo' | 'simulacion';
 export type OrigenDto =
