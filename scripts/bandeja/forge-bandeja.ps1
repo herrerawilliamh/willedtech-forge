@@ -1,4 +1,4 @@
-# Forge en la bandeja de Windows (junto al reloj), como Pulso y Reuniones en vivo.
+﻿# Forge en la bandeja de Windows (junto al reloj), como Pulso y Reuniones en vivo.
 # Arranca el servidor de Forge sin ventana, abre el navegador y deja un icono con «Abrir Forge» y «Salir».
 # Lo lanza «Iniciar Forge.cmd»; corre oculto. Al salir, detiene solo el Forge que arrancó él.
 $ErrorActionPreference = 'Stop'
