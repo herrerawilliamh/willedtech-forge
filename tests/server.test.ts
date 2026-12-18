@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, buildRunApp } from '../src/server/app.js';
 import { loadLocalConfig, type LocalConfig } from '../src/server/config.js';
 import { createLibrary } from '../src/server/library/library.js';
+import { PLANTILLAS } from '../src/shared/templates/index.js';
 
 const APP = 'http://localhost:8620';
 const H = { host: 'localhost:8620' };
@@ -111,6 +112,63 @@ describe('errores de la biblioteca', () => {
     const r = await app.inject({ method: 'POST', url: '/api/proyectos', headers: W, payload: { id: 'x', titulo: 'x', fuente: 'x', extra: 1 } });
     expect(r.statusCode).toBe(400);
     expect(r.json().error).toBe('bad_request');
+  });
+});
+
+describe('recursos HTML: plantillas y código (hito 2)', () => {
+  const post = (payload: unknown, headers: Record<string, string> = W) => app.inject({ method: 'POST', url: '/api/proyectos', headers, payload: payload as object });
+  const put = (id: string, payload: unknown, headers: Record<string, string> = W) => app.inject({ method: 'PUT', url: `/api/proyectos/${id}`, headers, payload: payload as object });
+  const defecto = PLANTILLAS.pendulo!.defecto;
+
+  it('crea desde la plantilla péndulo y guarda versiones solo si cambian los valores', async () => {
+    const r = await post({ id: 'h2-pend', titulo: 'Péndulo', plantilla: 'pendulo', valores: defecto });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ tipo: 'simulacion', version: 1 });
+    const g = (await app.inject({ url: '/api/proyectos/h2-pend', headers: H })).json();
+    expect(g.ultima.origen).toMatchObject({ forma: 'plantilla', plantilla: 'pendulo', plantillaVersion: 1, valores: defecto });
+    expect(g.ultima.fuente).toContain('<!doctype html>');
+    expect((await put('h2-pend', { plantilla: 'pendulo', valores: { ...defecto, largo: 2 } })).json().n).toBe(2);
+    expect((await put('h2-pend', { plantilla: 'pendulo', valores: { ...defecto, largo: 2 } })).json().n).toBe(2);
+  });
+
+  it('pasar a código y luego guardar con la plantilla → 409 ya_es_codigo', async () => {
+    await post({ id: 'h2-cod', titulo: 'P', plantilla: 'pendulo', valores: defecto });
+    // Sin la confirmación explícita no pasa a código.
+    expect((await put('h2-cod', { codigo: '<p>a</p>' })).json()).toEqual({ error: 'forma_invalida' });
+    const c = await put('h2-cod', { codigo: '<p>a</p>', pasarACodigo: true });
+    expect(c.json()).toMatchObject({ n: 2, origen: { forma: 'codigo' } });
+    const r = await put('h2-cod', { plantilla: 'pendulo', valores: defecto });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual({ error: 'ya_es_codigo' });
+    const g = (await app.inject({ url: '/api/proyectos/h2-cod', headers: H })).json();
+    expect(g.ultima).toMatchObject({ n: 2, origen: { forma: 'codigo' }, fuente: '<p>a</p>' });
+    expect((await put('h2-cod', { fuente: '<p>b</p>' })).json()).toMatchObject({ n: 3, origen: { forma: 'codigo' } });
+  });
+
+  it('valores inválidos → 400 valores_invalidos con el campo', async () => {
+    const r = await post({ id: 'h2-mal', titulo: 'P', plantilla: 'pendulo', valores: { ...defecto, gravedad: 100 } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toEqual({ error: 'valores_invalidos', campo: 'gravedad' });
+    expect((await post({ id: 'h2-mal', titulo: 'P', plantilla: 'nada', valores: {} })).json()).toEqual({ error: 'valores_invalidos', campo: 'plantilla' });
+    expect((await post({ id: 'h2-mal', titulo: 'P', plantilla: '__proto__', valores: {} })).json()).toEqual({ error: 'valores_invalidos', campo: 'plantilla' });
+    const q = await post({ id: 'h2-mal', titulo: 'P', plantilla: 'preguntas', valores: { titulo: 'T', preguntas: [] } });
+    expect(q.json()).toEqual({ error: 'valores_invalidos', campo: 'preguntas' });
+  });
+
+  it('código: 1 000 001 bytes → 400 fuente_grande; 900 KB → 201', async () => {
+    const grande = await post({ id: 'h2-grande', titulo: 'G', tipo: 'interactivo', codigo: 'x'.repeat(1_000_001) });
+    expect(grande.statusCode).toBe(400);
+    expect(grande.json()).toEqual({ error: 'fuente_grande' });
+    const ok = await post({ id: 'h2-ok', titulo: 'G', tipo: 'interactivo', codigo: 'x'.repeat(900_000) });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json()).toMatchObject({ tipo: 'interactivo' });
+  });
+
+  it('las rutas nuevas sin Origin → 403', async () => {
+    expect((await post({ id: 'h2-x', titulo: 'P', plantilla: 'pendulo', valores: defecto }, H)).statusCode).toBe(403);
+    expect((await post({ id: 'h2-x', titulo: 'P', tipo: 'interactivo', codigo: '<p>' }, H)).statusCode).toBe(403);
+    expect((await put('h2-pend', { plantilla: 'pendulo', valores: defecto }, H)).statusCode).toBe(403);
+    expect((await put('h2-pend', { codigo: '<p>', pasarACodigo: true }, H)).statusCode).toBe(403);
   });
 });
 
