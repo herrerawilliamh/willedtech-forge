@@ -13,7 +13,7 @@ Diseño: `docs/superpowers/specs/2026-12-17-forge-local-paquetes-design.md`.
 - El servidor multi-tenant de L1 (PostgreSQL, cuentas, publicación) quedó en la etiqueta `l1-servidor` (`docs/adr/0004-l1-servidor-congelado.md`).
 
 ## Uso en Windows
-Doble clic en `Iniciar Forge.cmd`: comprueba Node ≥ 20.19, arranca Forge (o reutiliza el que ya corre) y abre `http://localhost:8620`.
+Doble clic en `Iniciar Forge.cmd`: comprueba Node ≥ 20.19, arranca Forge sin ventana (o reutiliza el que ya corre) y abre `http://localhost:8620`. Forge queda como icono en la bandeja, junto al reloj: clic derecho → «Abrir Forge» o «Salir de Forge». Si algo falla, el registro está en `%TEMP%\willedtech-forge-error.log`.
 Tras «Enviar a un curso», Forge escribe `<curso>\public\actividades\forge-<id>\` (la versión anterior va a `<curso>\respaldos\`)
 y muestra la línea `oc-l-web` para pegar en la semana de Author. Aceptación de punta a punta: `docs/acceptance.md`.
 

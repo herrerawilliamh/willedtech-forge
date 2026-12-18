@@ -186,7 +186,7 @@ export function App() {
       <main id="contenido">
         {runOrigin === undefined ? <p className="muted">Cargando…</p>
           : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} />
-          : <p className="err" role="alert">Forge no responde. Revisa que siga abierto (Iniciar Forge.cmd).</p>}
+          : <p className="err" role="alert">Forge no responde. Revisa que su icono siga en la bandeja o vuelve a abrir «Iniciar Forge».</p>}
       </main>
     </>
   );
