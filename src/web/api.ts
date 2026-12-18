@@ -24,6 +24,7 @@ export const api = {
   crear: (id: string, titulo: string, fuente: string) => call<ProyectoDto>('POST', '/api/proyectos', { id, titulo, fuente }),
   proyecto: (id: string) => call<ProyectoDetalleDto>('GET', p(id)),
   guardar: (id: string, fuente: string) => call<VersionDto>('PUT', p(id), { fuente }),
+  borrar: (id: string) => call<void>('DELETE', p(id)),
   cursos: () => call<CursosDto>('GET', '/api/cursos'),
   exportar: (id: string, body: ExportarBody) => call<ExportacionDto>('POST', `${p(id)}/exportar`, body),
 };

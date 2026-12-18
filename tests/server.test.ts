@@ -90,6 +90,14 @@ describe('guarda de Origin (CSRF)', () => {
     const list = await app.inject({ url: '/api/proyectos', headers: H });
     expect(list.json().proyectos.map((p: { id: string }) => p.id)).toEqual(['pendulo']);
   });
+  it('DELETE sin Origin → 403; con Origin → 204, luego 404 y fuera de la lista', async () => {
+    await app.inject({ method: 'POST', url: '/api/proyectos', headers: W, payload: { id: 'borrame', titulo: 'B', fuente: 'graph TD;A' } });
+    expect((await app.inject({ method: 'DELETE', url: '/api/proyectos/borrame', headers: H })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: '/api/proyectos/borrame', headers: W })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'DELETE', url: '/api/proyectos/borrame', headers: W })).statusCode).toBe(404);
+    const list = await app.inject({ url: '/api/proyectos', headers: H });
+    expect(list.json().proyectos.map((p: { id: string }) => p.id)).not.toContain('borrame');
+  });
   it('PUT sin Origin → 403', async () => {
     const r = await app.inject({ method: 'PUT', url: '/api/proyectos/pendulo', headers: H, payload: { fuente: 'x' } });
     expect(r.statusCode).toBe(403);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ProyectoDetalleDto, ProyectoDto } from '../shared/api';
 import { api, describe, toBase64 } from './api';
 import { Editor } from './Editor';
+import { Logo, Pictograma } from './marca';
 import { EnviarACurso, type Preparado } from './EnviarACurso';
 import { Runtime, type RuntimeHandle } from './Runtime';
 import { useTheme, type ThemePref } from './theme';
@@ -97,6 +98,17 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
     setMsg(d.ultima.n === antes ? 'Sin cambios que guardar.' : `Guardado como versión ${d.ultima.n}.`);
   });
 
+  const borrar = () => run(async () => {
+    if (!actual) return;
+    const { id, titulo: t } = actual.proyecto;
+    if (!confirm(`¿Borrar «${t}» de la biblioteca?\n\nQueda en la carpeta .papelera de la biblioteca por si lo necesitas. Las copias ya enviadas a cursos no se tocan.`)) return;
+    await api.borrar(id);
+    setActual(null); setSource('');
+    setList((l) => l?.filter((p) => p.id !== id) ?? l);
+    history.replaceState(null, '', '/');
+    setMsg(`«${t}» se movió a la papelera.`);
+  });
+
   /** Para enviar: se guarda primero y se dibujan las dos imágenes de esa misma fuente. */
   async function prepare(): Promise<Preparado> {
     if (!rt.current) throw new Error('El motor de dibujo no está listo.');
@@ -113,7 +125,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
           {list?.map((p) => (
             <li key={p.id}>
               <button className={actual?.proyecto.id === p.id ? 'item on' : 'item'} aria-current={actual?.proyecto.id === p.id ? 'true' : undefined}
-                onClick={() => void open(p.id)} disabled={busy}>{p.titulo}<small>{p.id} · v{p.version}</small></button>
+                onClick={() => void open(p.id)} disabled={busy}><Pictograma tipo={p.tipo} /><span>{p.titulo}<small>{p.id} · v{p.version}</small></span></button>
             </li>
           ))}
           {list === null && !msg && <li className="muted">Cargando…</li>}
@@ -141,6 +153,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
               <div className="actions">
                 <button onClick={() => void guardar()} disabled={busy}>Guardar</button>
                 <button className="primary" onClick={() => setEnviando(true)} disabled={busy || !!renderErr}>Enviar a un curso</button>
+                <button className="danger" onClick={() => void borrar()} disabled={busy}>Borrar</button>
               </div>
             </header>
             <div className="split">
@@ -167,7 +180,7 @@ export function App() {
   return (
     <>
       <header className="top">
-        <a className="brand" href="/"><span className="mark" aria-hidden="true">F</span>Forge <small>by WillEdTech</small></a>
+        <a className="brand" href="/" aria-label="WillEdTech Forge, inicio"><Logo /></a>
         <div className="tools"><ThemeSwitch pref={pref} setPref={setPref} /></div>
       </header>
       <main id="contenido">

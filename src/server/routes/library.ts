@@ -16,4 +16,9 @@ export function libraryRoutes(api: FastifyInstance, library: Library) {
     const b = GuardarBody.parse(req.body);
     return library.save(req.params.id, b.fuente);
   });
+
+  api.delete<{ Params: { id: string } }>('/api/proyectos/:id', async (req, reply) => {
+    await library.remove(req.params.id);
+    return reply.code(204).send();
+  });
 }

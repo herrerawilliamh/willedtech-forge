@@ -1,0 +1,46 @@
+{
+  "app": "forge",
+  "brand": {
+    "repo": "willedtech/brand",
+    "version": "3.12.0",
+    "commit": "393b85b15937aa48a40d04f2eafe4d9c1b593d0c+cambios-sin-confirmar",
+    "manifestSha256": "6f9453f7c83962b9e489636d8473ba03a1d8596789b456ecf2bcb91cbc999d8a"
+  },
+  "files": [
+    {
+      "from": "products/forge/forge-app.svg",
+      "to": "src/web/public/forge-app.svg",
+      "sha256": "26f9cc6a0c05376a0ff6342486732435e51c735d3555b5b8908568b058c3fa82"
+    },
+    {
+      "from": "products/forge/forge-horizontal.svg",
+      "to": "src/web/brand/forge-horizontal.svg",
+      "sha256": "85ca223dc63e8bba24d12f9b70e0fa78cf620149a08ac62f6b37b13d933115aa"
+    },
+    {
+      "from": "products/forge/pictogramas/diagrama.svg",
+      "to": "src/web/brand/pictogramas/diagrama.svg",
+      "sha256": "39aebc675c2f65adadd8306c71bf8b576faaefd6ddb49b61bba3b7c81548448c"
+    },
+    {
+      "from": "products/forge/pictogramas/interactivo.svg",
+      "to": "src/web/brand/pictogramas/interactivo.svg",
+      "sha256": "aeb3d8abf6eaff9bf6bb7ec219b23b074187a31469248b6492be0802fbc4b033"
+    },
+    {
+      "from": "products/forge/pictogramas/simulacion.svg",
+      "to": "src/web/brand/pictogramas/simulacion.svg",
+      "sha256": "0de6a3daf33f2651bcc29901595fc5dfade3638e3dcbba36b700dac184827d10"
+    },
+    {
+      "from": "products/forge/pictogramas/codigo.svg",
+      "to": "src/web/brand/pictogramas/codigo.svg",
+      "sha256": "5fd12d8f6bff73ca8b3b967568cd83fbeeaad426c08c0298a6281ab4711dae02"
+    },
+    {
+      "from": "products/forge/pictogramas/recurso.svg",
+      "to": "src/web/brand/pictogramas/recurso.svg",
+      "sha256": "a7876e74519e2477c47067678bcda000023868c8248a1ae2bb92dfe1e1b7c156"
+    }
+  ]
+}
