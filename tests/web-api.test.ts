@@ -51,3 +51,41 @@ describe('cliente de la API local', () => {
     expect(describeErr(new ApiError(409, 'ya_existe'))).toBe('Ya hay un recurso con ese identificador.');
   });
 });
+
+describe('cliente de la API local (hito 2)', () => {
+  it('guardarPlantilla envía PUT con {plantilla, valores}', async () => {
+    const calls = mockFetch(200, { n: 2 });
+    await api.guardarPlantilla('pend', 'pendulo', { largo: 2 });
+    expect(calls[0]!.url).toBe('/api/proyectos/pend');
+    expect(calls[0]!.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ plantilla: 'pendulo', valores: { largo: 2 } });
+  });
+
+  it('guardarCodigo solo manda pasarACodigo cuando se pide', async () => {
+    const calls = mockFetch(200, { n: 2 });
+    await api.guardarCodigo('pend', '<p>');
+    await api.guardarCodigo('pend', '<p>', true);
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ codigo: '<p>' });
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ codigo: '<p>', pasarACodigo: true });
+  });
+
+  it('crear desde plantilla, código y vista', async () => {
+    const calls = mockFetch(200, {});
+    await api.crearDesdePlantilla('q', 'Q', 'preguntas', { titulo: 'T' });
+    await api.crearCodigo('c', 'C', 'interactivo', '<p>');
+    await api.vista('<p>');
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([['POST', '/api/proyectos'], ['POST', '/api/proyectos'], ['PUT', '/api/vista']]);
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ id: 'c', titulo: 'C', tipo: 'interactivo', codigo: '<p>' });
+  });
+
+  it('describe: textos del hito 2', async () => {
+    expect(describeErr(new ApiError(409, 'ya_es_codigo'))).toBe('Este recurso ya está en código; edítalo en el editor.');
+    expect(describeErr(new ApiError(400, 'cuerpo_invalido'))).toBe('Petición inválida.');
+    mockFetch(400, { error: 'valores_invalidos', campo: 'gravedad' });
+    const e1 = await api.guardarPlantilla('p', 'pendulo', {}).catch((e: unknown) => e);
+    expect(describeErr(e1)).toBe('Revisa el campo «gravedad».');
+    mockFetch(400, { error: 'paquete_invalido', errores: ['index.html: usa una URL externa: https://x'], detalles: ['index.html: usa una URL externa: https://x'] });
+    const e2 = await api.exportar('p', { curso: 'c', descripcion: 'd' }).catch((e: unknown) => e);
+    expect(describeErr(e2)).toBe('El recurso no cumple las reglas de Author: index.html: usa una URL externa: https://x');
+  });
+});

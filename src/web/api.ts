@@ -1,7 +1,9 @@
 import type { CursosDto, ExportacionDto, ProyectoDetalleDto, ProyectoDto, VersionDto } from '../shared/api';
 
+export type TipoHtml = 'interactivo' | 'simulacion';
+
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, public detalles?: string[]) { super(code); }
+  constructor(public status: number, public code: string, public detalles?: string[], public campo?: string) { super(code); }
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -10,13 +12,14 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string; detalles?: string[] };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `http_${res.status}`, data.detalles);
+  const data = (await res.json().catch(() => ({}))) as { error?: string; detalles?: string[]; errores?: string[]; campo?: string };
+  if (!res.ok) throw new ApiError(res.status, data.error ?? `http_${res.status}`, data.errores ?? data.detalles, data.campo);
   return data as T;
 }
 
 const p = (id: string) => `/api/proyectos/${encodeURIComponent(id)}`;
-export type ExportarBody = { curso: string; descripcion: string; claro: string; oscuro: string; version?: number };
+/** Diagrama: con `claro`/`oscuro`. Recurso HTML: sin imágenes. */
+export type ExportarBody = { curso: string; descripcion: string; claro?: string; oscuro?: string; version?: number };
 
 export const api = {
   meta: () => call<{ runOrigin: string }>('GET', '/api/meta'),
@@ -24,6 +27,14 @@ export const api = {
   crear: (id: string, titulo: string, fuente: string) => call<ProyectoDto>('POST', '/api/proyectos', { id, titulo, fuente }),
   proyecto: (id: string) => call<ProyectoDetalleDto>('GET', p(id)),
   guardar: (id: string, fuente: string) => call<VersionDto>('PUT', p(id), { fuente }),
+  crearDesdePlantilla: (id: string, titulo: string, plantilla: string, valores: unknown) =>
+    call<ProyectoDto>('POST', '/api/proyectos', { id, titulo, plantilla, valores }),
+  crearCodigo: (id: string, titulo: string, tipo: TipoHtml, codigo: string) =>
+    call<ProyectoDto>('POST', '/api/proyectos', { id, titulo, tipo, codigo }),
+  guardarPlantilla: (id: string, plantilla: string, valores: unknown) => call<VersionDto>('PUT', p(id), { plantilla, valores }),
+  guardarCodigo: (id: string, codigo: string, pasarACodigo?: boolean) =>
+    call<VersionDto>('PUT', p(id), pasarACodigo ? { codigo, pasarACodigo: true } : { codigo }),
+  vista: (html: string) => call<{ url: string }>('PUT', '/api/vista', { html }),
   cursos: () => call<CursosDto>('GET', '/api/cursos'),
   exportar: (id: string, body: ExportarBody) => call<ExportacionDto>('POST', `${p(id)}/exportar`, body),
 };
@@ -41,9 +52,12 @@ const MESSAGES: Record<string, string> = {
   ya_existe: 'Ya hay un recurso con ese identificador.',
   titulo_invalido: 'Escribe un título (máximo 160 caracteres).',
   no_existe: 'No se encontró el recurso.',
-  fuente_grande: 'El diagrama es demasiado largo.',
+  fuente_grande: 'El recurso es demasiado grande (diagrama: 50 000 caracteres; HTML: 1 MB).',
   png_invalido: 'No se pudo generar la imagen del diagrama. Revisa la vista previa e inténtalo de nuevo.',
-  paquete_invalido: 'El paquete no pasó la validación.',
+  paquete_invalido: 'El recurso no cumple las reglas de Author:',
+  ya_es_codigo: 'Este recurso ya está en código; edítalo en el editor.',
+  forma_invalida: 'Ese cambio no corresponde a este recurso. Recarga e inténtalo de nuevo.',
+  cuerpo_invalido: 'Petición inválida.',
   restauracion_fallida: 'No se pudo enviar y la versión anterior no volvió a su sitio.',
   version_cambio: 'El diagrama cambió mientras se enviaba. Inténtalo de nuevo.',
   bad_host: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
@@ -54,6 +68,7 @@ const MESSAGES: Record<string, string> = {
 };
 export function describe(e: unknown): string {
   if (e instanceof ApiError) {
+    if (e.code === 'valores_invalidos') return `Revisa el campo «${e.campo ?? 'valores'}».`;
     const base = MESSAGES[e.code] ?? `No se pudo completar (${e.code}).`;
     return e.detalles?.length ? `${base} ${e.detalles.join(' ')}` : base;
   }

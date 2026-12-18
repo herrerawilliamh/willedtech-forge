@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CursosDto, ExportacionDto } from '../shared/api';
 import { api, describe } from './api';
 
-/** Lo que hay que mandar además del curso: la versión guardada y sus dos imágenes. */
-export type Preparado = { version: number; claro: string; oscuro: string };
+/** Lo que hay que mandar además del curso: la versión guardada y, si es un diagrama, sus dos imágenes. Un recurso HTML no lleva PNG. */
+export type Preparado = { version: number; claro?: string; oscuro?: string };
 type Props = { id: string; titulo: string; prepare: () => Promise<Preparado>; onClose: () => void };
 
 export function EnviarACurso({ id, titulo, prepare, onClose }: Props) {

@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { ProyectoDetalleDto, ProyectoDto } from '../shared/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ProyectoDetalleDto, ProyectoDto, TipoDto, VersionDto } from '../shared/api';
+import { getPlantilla } from '../shared/templates';
 import { api, describe, toBase64 } from './api';
 import { Editor } from './Editor';
 import { EnviarACurso, type Preparado } from './EnviarACurso';
+import type { EstadoVista } from './estadoVista';
+import { FormularioPlantilla } from './FormularioPlantilla';
+import { NuevoRecurso } from './NuevoRecurso';
 import { Runtime, type RuntimeHandle } from './Runtime';
 import { useTheme, type ThemePref } from './theme';
+import { VistaHtml } from './VistaHtml';
 
-const SAMPLE = 'flowchart TD\n  A[Idea] --> B{¿Clara?}\n  B -- Sí --> C[Recurso]\n  B -- No --> A\n';
-
-/** «Péndulo simple» → «pendulo-simple» (sugerencia; el docente puede cambiarlo). */
-const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+const TIPO_NOMBRE: Record<TipoDto, string> = { diagrama: 'Diagrama', interactivo: 'Interactivo', simulacion: 'Simulación' };
 
 function ThemeSwitch({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePref) => void }) {
   const opts: [ThemePref, string][] = [['light', 'Claro'], ['dark', 'Oscuro'], ['system', 'Automático']];
@@ -29,26 +30,36 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
   const [list, setList] = useState<ProyectoDto[] | null>(null);
   const [actual, setActual] = useState<ProyectoDetalleDto | null>(null);
   const [source, setSource] = useState('');
+  const [valores, setValores] = useState<Record<string, unknown>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [renderErr, setRenderErr] = useState<string | null>(null);
+  const [vista, setVista] = useState<EstadoVista | null>(null);
   const [busy, setBusy] = useState(false);
   const [enviando, setEnviando] = useState(false);
-  const [titulo, setTitulo] = useState('');
-  const [ident, setIdent] = useState('');
-  const [identTocado, setIdentTocado] = useState(false);
+  const [creando, setCreando] = useState(false);
   const rt = useRef<RuntimeHandle>(null);
-  const dirty = !!actual && source !== actual.ultima.fuente;
+
+  const origen = actual?.ultima.origen;
+  const plantilla = origen?.forma === 'plantilla' ? getPlantilla(origen.plantilla) : undefined;
+  const esHtml = !!actual && actual.proyecto.tipo !== 'diagrama';
+  const dirty = !!actual && (origen?.forma === 'plantilla'
+    ? JSON.stringify(valores) !== JSON.stringify(origen.valores)
+    : source !== actual.ultima.fuente);
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true); setMsg(null);
     try { await fn(); } catch (e) { setMsg(describe(e)); } finally { setBusy(false); }
   }, []);
 
+  const mostrar = useCallback((d: ProyectoDetalleDto) => {
+    setActual(d); setSource(d.ultima.fuente); setVista(null); setRenderErr(null);
+    setValores(d.ultima.origen.forma === 'plantilla' ? (d.ultima.origen.valores as Record<string, unknown>) : {});
+  }, []);
+
   const open = useCallback((id: string) => run(async () => {
-    const d = await api.proyecto(id);
-    setActual(d); setSource(d.ultima.fuente);
+    mostrar(await api.proyecto(id));
     history.replaceState(null, '', `/proyecto/${encodeURIComponent(id)}`);
-  }), [run]);
+  }), [run, mostrar]);
 
   // Las cargas iniciales actualizan el estado solo en callbacks asíncronos (react-hooks/set-state-in-effect).
   useEffect(() => {
@@ -69,27 +80,27 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  async function nuevo(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    await run(async () => {
-      const p = await api.crear(ident, titulo, SAMPLE);
-      setList((l) => [...(l ?? []), p].sort((a, b) => a.id.localeCompare(b.id)));
-      setTitulo(''); setIdent(''); setIdentTocado(false);
-      const d = await api.proyecto(p.id);
-      setActual(d); setSource(d.ultima.fuente);
-      history.replaceState(null, '', `/proyecto/${encodeURIComponent(p.id)}`);
-    });
-  }
+  const creado = (p: ProyectoDto) => {
+    setList((l) => [...(l ?? []), p].sort((a, b) => a.id.localeCompare(b.id)));
+    void open(p.id);
+  };
 
-  /** Guarda si hay cambios y devuelve el detalle vigente. */
-  async function guardarSiHaceFalta(): Promise<ProyectoDetalleDto> {
-    if (!actual) throw new Error('Elige un diagrama.');
-    if (source === actual.ultima.fuente) return actual;
-    const v = await api.guardar(actual.proyecto.id, source);
+  function aplicar(v: VersionDto): ProyectoDetalleDto {
+    if (!actual) throw new Error('Elige un recurso.');
     const d = { proyecto: { ...actual.proyecto, version: Math.max(actual.proyecto.version, v.n) }, ultima: v };
-    setActual(d);
+    mostrar(d);
     setList((l) => l?.map((p) => (p.id === d.proyecto.id ? d.proyecto : p)) ?? l);
     return d;
+  }
+
+  /** Guarda si hay cambios (según la forma del recurso) y devuelve el detalle vigente. */
+  async function guardarSiHaceFalta(): Promise<ProyectoDetalleDto> {
+    if (!actual || !origen) throw new Error('Elige un recurso.');
+    if (!dirty) return actual;
+    const id = actual.proyecto.id;
+    if (origen.forma === 'plantilla') return aplicar(await api.guardarPlantilla(id, origen.plantilla, valores));
+    if (origen.forma === 'codigo') return aplicar(await api.guardarCodigo(id, source));
+    return aplicar(await api.guardar(id, source));
   }
   const guardar = () => run(async () => {
     const antes = actual?.ultima.n;
@@ -97,57 +108,77 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
     setMsg(d.ultima.n === antes ? 'Sin cambios que guardar.' : `Guardado como versión ${d.ultima.n}.`);
   });
 
-  /** Para enviar: se guarda primero y se dibujan las dos imágenes de esa misma fuente. */
+  const pasarACodigo = () => {
+    if (!actual || !window.confirm('Vas a editar este recurso como código HTML. Después no podrás volver al formulario.')) return;
+    void run(async () => {
+      const d = await guardarSiHaceFalta();
+      const v = aplicar(await api.guardarCodigo(d.proyecto.id, d.ultima.fuente, true));
+      setMsg(`Ahora es código (versión ${v.ultima.n}).`);
+    });
+  };
+
+  /** Para enviar: diagrama → se guarda y se dibujan las dos imágenes; HTML → la versión guardada que pasó la vista. */
   async function prepare(): Promise<Preparado> {
+    if (esHtml) {
+      if (!actual) throw new Error('Elige un recurso.');
+      return { version: actual.ultima.n };
+    }
     if (!rt.current) throw new Error('El motor de dibujo no está listo.');
     const d = await guardarSiHaceFalta();
     const [claro, oscuro] = await Promise.all([rt.current.png(d.ultima.fuente, 'light'), rt.current.png(d.ultima.fuente, 'dark')]);
     return { version: d.ultima.n, claro: toBase64(claro), oscuro: toBase64(oscuro) };
   }
 
+  // HTML: solo se envía lo guardado y con la vista en `listo` (sin errores, sin controles en la zona de Author).
+  const puedeEnviar = esHtml ? !dirty && vista?.estado === 'listo' : !renderErr;
+  const motivo = !esHtml || puedeEnviar ? null
+    : dirty ? 'Guarda los cambios para probarlos en la vista antes de enviar.'
+    : vista?.estado === 'cargando' || !vista ? 'Esperando la vista previa…'
+    : 'Corrige lo que señala la vista previa para poder enviar.';
+
   return (
     <div className="ws">
       <aside className="side">
         <h2>Biblioteca</h2>
+        <button className="primary" onClick={() => setCreando(true)} disabled={busy}>Nuevo recurso</button>
         <ul className="list">
           {list?.map((p) => (
             <li key={p.id}>
               <button className={actual?.proyecto.id === p.id ? 'item on' : 'item'} aria-current={actual?.proyecto.id === p.id ? 'true' : undefined}
-                onClick={() => void open(p.id)} disabled={busy}>{p.titulo}<small>{p.id} · v{p.version}</small></button>
+                onClick={() => void open(p.id)} disabled={busy}>{p.titulo}<small>{p.id} · {TIPO_NOMBRE[p.tipo]} · v{p.version}</small></button>
             </li>
           ))}
           {list === null && !msg && <li className="muted">Cargando…</li>}
-          {list?.length === 0 && <li className="muted">Aún no hay diagramas.</li>}
+          {list?.length === 0 && <li className="muted">Aún no hay recursos.</li>}
         </ul>
-        <form className="mini" onSubmit={(e) => void nuevo(e)}>
-          <h3>Nuevo diagrama</h3>
-          <label>Título
-            <input value={titulo} required maxLength={160}
-              onChange={(e) => { setTitulo(e.target.value); if (!identTocado) setIdent(slugify(e.target.value)); }} />
-          </label>
-          <label>Identificador
-            <input value={ident} required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} spellCheck={false}
-              title="Solo minúsculas, números y guiones." onChange={(e) => { setIdent(e.target.value); setIdentTocado(true); }} />
-          </label>
-          <button disabled={busy}>Crear diagrama</button>
-        </form>
       </aside>
       <section className="main">
         {msg && <p className="note" role="status">{msg}</p>}
-        {!actual ? <p className="muted">Elige o crea un diagrama.</p> : (
+        {!actual ? <p className="muted">Elige o crea un recurso.</p> : (
           <>
             <header className="bar">
-              <h2>{actual.proyecto.titulo} <small>v{actual.ultima.n}{dirty ? ' · cambios sin guardar' : ''}</small></h2>
+              <h2>{actual.proyecto.titulo} <small>{TIPO_NOMBRE[actual.proyecto.tipo]} · v{actual.ultima.n}{dirty ? ' · cambios sin guardar' : ''}</small></h2>
               <div className="actions">
                 <button onClick={() => void guardar()} disabled={busy}>Guardar</button>
-                <button className="primary" onClick={() => setEnviando(true)} disabled={busy || !!renderErr}>Enviar a un curso</button>
+                {origen?.forma === 'plantilla' && <button onClick={pasarACodigo} disabled={busy}>Pasar a código</button>}
+                <button className="primary" onClick={() => setEnviando(true)} disabled={busy || !puedeEnviar}>Enviar a un curso</button>
               </div>
             </header>
+            {motivo && <p className="muted">{motivo}</p>}
             <div className="split">
-              <Editor value={source} onChange={setSource} label="Código Mermaid" />
+              {origen?.forma === 'plantilla' ? (
+                plantilla ? <FormularioPlantilla plantilla={plantilla} valores={valores} onChange={setValores} disabled={busy} />
+                  : <p className="err">Esta versión de Forge no conoce la plantilla «{origen.plantilla}».</p>
+              ) : (
+                <Editor key={actual.proyecto.id} value={source} onChange={setSource} label={esHtml ? 'Código HTML' : 'Código Mermaid'} />
+              )}
               <div className="pv">
-                <Runtime ref={rt} runOrigin={runOrigin} source={source} theme={theme} onError={setRenderErr} />
-                {renderErr && <p className="err" role="alert">{renderErr}</p>}
+                {esHtml ? <VistaHtml html={actual.ultima.fuente} onEstado={setVista} /> : (
+                  <>
+                    <Runtime ref={rt} runOrigin={runOrigin} source={source} theme={theme} onError={setRenderErr} />
+                    {renderErr && <p className="err" role="alert">{renderErr}</p>}
+                  </>
+                )}
               </div>
             </div>
             {enviando && (
@@ -155,6 +186,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
             )}
           </>
         )}
+        {creando && <NuevoRecurso onCreado={creado} onClose={() => setCreando(false)} />}
       </section>
     </div>
   );
