@@ -8,13 +8,23 @@ import { registerErrorHandler } from './errors.js';
 import { requireLocalHost, requireSameOrigin } from './guards.js';
 import type { Library } from './library/library.js';
 import { createCourseStore, type CourseStore } from './courses/courses.js';
+import { almacenMemoria, type AlmacenClave } from './ia/clave.js';
 import { exportRoutes } from './routes/export.js';
+import { iaRoutes } from './routes/ia.js';
 import { libraryRoutes } from './routes/library.js';
 import { vistaApiRoutes, vistaRunRoutes } from './routes/vista.js';
 import { createVistaStore, type VistaStore } from './vista/store.js';
 
 /** `vistas`: el mismo almacén para la app (PUT /api/vista) y el motor (GET /vista/<token>/). */
-export type Deps = { library: Library; config: LocalConfig; cursos?: CourseStore; vistas?: VistaStore; logger?: boolean };
+/** `logger`: true (consola) o un destino propio (pruebas). `clave`: sin ella, la clave solo vive en memoria. */
+export type Deps = {
+  library: Library; config: LocalConfig; cursos?: CourseStore; vistas?: VistaStore; clave?: AlmacenClave;
+  logger?: boolean | { level?: string; stream: { write(s: string): void } };
+};
+
+/** La clave de IA nunca debe llegar a un registro, aunque alguien active el registro de cuerpos o cabeceras. */
+export const LOG_REDACT = ['req.body.clave', 'body.clave', 'clave', 'req.headers.authorization', 'req.headers["x-api-key"]'];
+const loggerOpts = (l: Deps['logger']) => (l ? { ...(l === true ? {} : l), redact: LOG_REDACT } : false);
 
 /** CSP del origen app: sin inline, el render de Mermaid vive en el iframe sandbox del origen run. */
 export function appCsp(runOrigin: string) {
@@ -30,7 +40,7 @@ const RUN_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'n
 /** Origen app (http://localhost:<app>): interfaz y API local que lee y escribe archivos del docente. */
 export async function buildApp(d: Deps): Promise<FastifyInstance> {
   const { config } = d;
-  const app = Fastify({ logger: d.logger ?? false, bodyLimit: 512 * 1024 });
+  const app = Fastify({ logger: loggerOpts(d.logger), bodyLimit: 512 * 1024 });
   registerErrorHandler(app);
   const loopbackHost = `127.0.0.1:${config.appPort}`;
   app.addHook('onRequest', requireLocalHost([`localhost:${config.appPort}`, loopbackHost]));
@@ -52,6 +62,7 @@ export async function buildApp(d: Deps): Promise<FastifyInstance> {
     libraryRoutes(api, d.library);
     exportRoutes(api, d.library, d.cursos ?? createCourseStore(config.libraryRoot));
     vistaApiRoutes(api, d.vistas ?? createVistaStore(), config);
+    iaRoutes(api, { clave: d.clave ?? almacenMemoria() });
   });
 
   const indexHtml = config.webDir && existsSync(join(config.webDir, 'index.html'))

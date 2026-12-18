@@ -34,6 +34,10 @@ export const ExportarHtmlBody = z.object(ExportarComun).strict();
 export const ExportarBody = z.union([ExportarDiagramaBody, ExportarHtmlBody]);
 export type ExportarBody = z.infer<typeof ExportarBody>;
 
+/** Clave de API de Anthropic: solo viaja del navegador al servidor local al configurarla (nunca de vuelta). */
+export const CLAVE_RE = /^sk-ant-[A-Za-z0-9_-]{20,200}$/;
+export const ClaveBody = z.object({ clave: z.string().regex(CLAVE_RE) }).strict();
+
 export type TipoDto = 'diagrama' | 'interactivo' | 'simulacion';
 export type OrigenDto =
   | { forma: 'mermaid' }
