@@ -30,6 +30,7 @@ const FORBIDDEN: [string, RegExp][] = [
  * Navegar el propio marco (`location = url`, `location.href = url`, `location.assign/replace(url)`) llevaría datos a la red
  * con una URL armada en JS, y la CSP no lo impide. Es un aviso estático (se puede evadir): la barrera real es el
  * `frame-src` de quien enmarca. No cuenta `algo.location` de un objeto propio ni `location.hash` (no sale de la página).
+ * Riesgo residual en Author y corrección propuesta: docs/adr/0003-aislamiento-de-red-del-html.md.
  */
 const NAVEGA = new RegExp(
   String.raw`(?<![\w$.])(?<!(?:let|const|var)\s+)(?:(?:window|self|globalThis|document|frames)\s*\.\s*)?location\s*` +
