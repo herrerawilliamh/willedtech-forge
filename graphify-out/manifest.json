@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "src/server/package/validate.ts": {
-    "mtime": 1797609328.4276855,
-    "seen": 1797610564.6109688,
-    "ast_hash": "92c39cde130c7d65806e11f60dc17b29",
+    "mtime": 1797611059.7117355,
+    "seen": 1797630467.5771182,
+    "ast_hash": "a0d15c4b0fc6355b5b19cd4e132edbf4",
     "semantic_hash": ""
   },
   "src/server/routes/export.ts": {
@@ -276,15 +276,15 @@
     "semantic_hash": ""
   },
   "tests/package.test.ts": {
-    "mtime": 1797609353.4975805,
-    "seen": 1797610564.6110148,
-    "ast_hash": "ec02902e847ef2713a638cea31ea14d9",
+    "mtime": 1797611210.090374,
+    "seen": 1797630467.5771935,
+    "ast_hash": "026cb94a9c78cd92b514fbc05e9e75d8",
     "semantic_hash": ""
   },
   "tests/server.test.ts": {
-    "mtime": 1797610353.9006848,
-    "seen": 1797610564.61102,
-    "ast_hash": "c963ead0f4a17837d4d3ba361b5cf76e",
+    "mtime": 1797611090.6939912,
+    "seen": 1797630467.5771997,
+    "ast_hash": "e939e97df273cdc6184872abfc564519",
     "semantic_hash": ""
   },
   "tests/web-api.test.ts": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "src/server/package/html.ts": {
-    "mtime": 1797609328.463735,
-    "seen": 1797610564.6109645,
-    "ast_hash": "401d33303e6ea6849ba21afa28e26a72",
+    "mtime": 1797611059.67996,
+    "seen": 1797630467.5758164,
+    "ast_hash": "1c14644a8e9676b36926616ce5320b43",
     "semantic_hash": ""
   },
   "src/server/routes/vista.ts": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "src/shared/package.ts": {
-    "mtime": 1797607879.7900438,
-    "seen": 1797610564.6109807,
-    "ast_hash": "3ef77cfe91e5d02a8ec50d73cc777f97",
+    "mtime": 1797611059.6230798,
+    "seen": 1797630467.5771422,
+    "ast_hash": "733cde511920211546c78b231d26ecad",
     "semantic_hash": ""
   },
   "src/shared/templates/html.ts": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "tests/vista.test.ts": {
-    "mtime": 1797609534.0597136,
-    "seen": 1797610564.6110234,
-    "ast_hash": "cfc0fbc611ac4c861011f7449c48950f",
+    "mtime": 1797611101.3021662,
+    "seen": 1797630467.5772033,
+    "ast_hash": "4dabb996ecc6f26dd9f74f51ad93cc4d",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-18-forge-local-hito2.md": {
