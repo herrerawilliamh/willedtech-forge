@@ -23,6 +23,7 @@
     "licenses": "node scripts/third-party-notices.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0",
     "@codemirror/view": "6.44.2",
     "@fastify/helmet": "13.2.0",
     "@fastify/static": "11.0.0",
