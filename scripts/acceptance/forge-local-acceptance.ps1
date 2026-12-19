@@ -12,11 +12,11 @@
     5. EXPORT_HTML: crea preguntas-acept desde la plantilla preguntas (defecto de GET /api/plantillas) y lo exporta sin PNG;
        forge.json debe decir tipo interactivo.
     6. AUTHOR_ESTRUCTURA: pega las dos líneas (diagrama y preguntas) en la semana y ejecuta npm run test:estructura.
-    7. SANDBOX: servidor de desarrollo del curso (puerto 8600) y captura con Chrome headless de la diapositiva;
+    7. SANDBOX: servidor de desarrollo del curso (puerto 8680) y captura con Chrome headless de la diapositiva;
        PASS si la zona central tiene más de un color (el diagrama se ve dentro del iframe aislado).
     8. SANDBOX_HTML: igual sobre #/2 (preguntas). Además, la zona reservada (240x64 abajo a la derecha) solo tiene
        el fondo o los controles grises de Author: ningún píxel saturado (los botones de la plantilla son de color).
-    9. IA_SIN_CLAVE: un segundo Forge (puertos 8630/8631, FORGE_IA_ALMACEN=memoria, sin clave): GET /api/ia/estado da
+    9. IA_SIN_CLAVE: un segundo Forge (puertos 8670/8671, FORGE_IA_ALMACEN=memoria, sin clave): GET /api/ia/estado da
        configurada:false y POST /api/ia/crear da 409 ia_sin_clave. No gasta dinero, no toca la clave real y corre siempre.
    10. IA_REAL (solo con -ConIA): usa la clave ya guardada en el almacén de Windows, crea «Clasifica animales vertebrados
        e invertebrados» con la IA, lo exporta al curso (#/3) y lo captura igual que SANDBOX_HTML. Cuesta una llamada al modelo.
@@ -47,6 +47,8 @@ $log = Join-Path ([IO.Path]::GetTempPath()) "forge-local-acceptance-$id.log"
 $flags = [ordered]@{}
 $procs = @()
 $semana = $null
+$ocupados = @(8660, 8661, 8670, 8671, 8680) | Where-Object { Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue }
+if ($ocupados) { Write-Output "ERROR: puertos ocupados: $($ocupados -join ', '). Ciérrelos: la prueba hablaría con otro Forge o con otro curso."; exit 1 }
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
 function Flag([string]$name, [bool]$ok, [string]$detail = '') {
@@ -118,20 +120,21 @@ try {
 
   # 4. Forge en el host + exportación por la API
   $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib'
+  $env:FORGE_APP_PORT = '8660'; $env:FORGE_RUN_PORT = '8661'
   $forge = Start-Process -FilePath 'node' -ArgumentList 'dist\server\server\main.js' -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $tmp 'forge.out.txt') -RedirectStandardError (Join-Path $tmp 'forge.err.txt')
   $procs += $forge
   $linea = $null
   $lineaHtml = $null
   $lineaIA = $null
-  if (Wait-Http 'http://localhost:8620/api/health') {
-    $h = @{ Origin = 'http://localhost:8620' }
+  if (Wait-Http 'http://localhost:8660/api/health') {
+    $h = @{ Origin = 'http://localhost:8660' }
     $crear = ConvertTo-Json @{ id = 'acept'; titulo = 'Aceptación'; fuente = 'graph TD;A-->B' }
-    Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos' -Headers $h -ContentType 'application/json; charset=utf-8' `
+    Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/proyectos' -Headers $h -ContentType 'application/json; charset=utf-8' `
       -Body ([Text.Encoding]::UTF8.GetBytes($crear)) | Out-Null
     $body = ConvertTo-Json @{ curso = $curso; descripcion = 'Diagrama de aceptación'
       claro = (New-TestPng '[233,84,32]' '[255,255,255]'); oscuro = (New-TestPng '[255,180,0]' '[20,22,26]') }
-    $r = Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos/acept/exportar' -Headers $h `
+    $r = Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/proyectos/acept/exportar' -Headers $h `
       -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
     $linea = $r.linea
     $manifest = Join-Path $curso 'public\actividades\forge-acept\forge.json'
@@ -139,12 +142,12 @@ try {
 
     # 5. Recurso HTML desde la plantilla de preguntas (sin PNG)
     try {
-      $pl = (Invoke-RestMethod -Uri 'http://localhost:8620/api/plantillas').plantillas | Where-Object { $_.id -eq 'preguntas' }
+      $pl = (Invoke-RestMethod -Uri 'http://localhost:8660/api/plantillas').plantillas | Where-Object { $_.id -eq 'preguntas' }
       $crearHtml = ConvertTo-Json -Depth 10 @{ id = 'preguntas-acept'; titulo = 'Preguntas de aceptación'; plantilla = 'preguntas'; valores = $pl.defecto }
-      Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos' -Headers $h -ContentType 'application/json; charset=utf-8' `
+      Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/proyectos' -Headers $h -ContentType 'application/json; charset=utf-8' `
         -Body ([Text.Encoding]::UTF8.GetBytes($crearHtml)) | Out-Null
       $bodyHtml = ConvertTo-Json @{ curso = $curso; descripcion = 'Preguntas de repaso con retroalimentación' }
-      $rh = Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos/preguntas-acept/exportar' -Headers $h `
+      $rh = Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/proyectos/preguntas-acept/exportar' -Headers $h `
         -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bodyHtml))
       $lineaHtml = $rh.linea
       $mh = Join-Path $curso 'public\actividades\forge-preguntas-acept\forge.json'
@@ -158,11 +161,11 @@ try {
     }
   } else {
     Get-Content (Join-Path $tmp 'forge.out.txt'), (Join-Path $tmp 'forge.err.txt') -ErrorAction SilentlyContinue | Add-Content -Path $log
-    Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8620 (salida de Forge en el registro)'
+    Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8660 (salida de Forge en el registro)'
   }
 
   # 9. IA sin clave: otro Forge con la clave solo en memoria (vacía) y otros puertos; la clave real no se lee ni se toca.
-  $env:FORGE_IA_ALMACEN = 'memoria'; $env:FORGE_APP_PORT = '8630'; $env:FORGE_RUN_PORT = '8631'
+  $env:FORGE_IA_ALMACEN = 'memoria'; $env:FORGE_APP_PORT = '8670'; $env:FORGE_RUN_PORT = '8671'
   $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib-sin-clave'
   $forge2 = Start-Process -FilePath 'node' -ArgumentList 'dist\server\server\main.js' -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $tmp 'forge2.out.txt') -RedirectStandardError (Join-Path $tmp 'forge2.err.txt')
@@ -170,30 +173,30 @@ try {
   Remove-Item Env:FORGE_IA_ALMACEN, Env:FORGE_APP_PORT, Env:FORGE_RUN_PORT -ErrorAction SilentlyContinue
   $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib'
   $okSin = $false; $detSin = ''
-  if (Wait-Http 'http://localhost:8630/api/health') {
-    $estado = Invoke-RestMethod -Uri 'http://localhost:8630/api/ia/estado'
+  if (Wait-Http 'http://localhost:8670/api/health') {
+    $estado = Invoke-RestMethod -Uri 'http://localhost:8670/api/ia/estado'
     $cuerpo = ConvertTo-Json @{ id = 'ia-sin-clave'; titulo = 'Sin clave'; tipo = 'interactivo'; descripcion = 'Un recurso cualquiera' }
     $codigo = 0
     try {
-      Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://localhost:8630/api/ia/crear' -Headers @{ Origin = 'http://localhost:8630' } `
+      Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://localhost:8670/api/ia/crear' -Headers @{ Origin = 'http://localhost:8670' } `
         -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($cuerpo)) | Out-Null
       $codigo = 200
     } catch { if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode } }
     $okSin = ($estado.configurada -eq $false) -and ($codigo -eq 409)
     $detSin = "configurada=$($estado.configurada); crear=$codigo"
-  } else { $detSin = 'el Forge sin clave no respondió en http://localhost:8630' }
+  } else { $detSin = 'el Forge sin clave no respondió en http://localhost:8670' }
   if ($forge2 -and -not $forge2.HasExited) { & taskkill /PID $forge2.Id /T /F *> $null }
   Flag 'IA_SIN_CLAVE' $okSin $detSin
 
   # 10. IA real (solo con -ConIA): usa la clave guardada en el almacén de Windows. Cuesta una llamada al modelo.
   if ($ConIA -and $linea) {
     try {
-      $h = @{ Origin = 'http://localhost:8620' }
+      $h = @{ Origin = 'http://localhost:8660' }
       $ia = ConvertTo-Json @{ id = 'ia-acept'; titulo = 'Vertebrados e invertebrados'; tipo = 'interactivo'; descripcion = 'Clasifica animales vertebrados e invertebrados' }
-      Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/ia/crear' -Headers $h -TimeoutSec 360 `
+      Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/ia/crear' -Headers $h -TimeoutSec 360 `
         -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ia)) | Out-Null
       $bodyIA = ConvertTo-Json @{ curso = $curso; descripcion = 'Clasificación de animales generada con IA' }
-      $ri = Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos/ia-acept/exportar' -Headers $h `
+      $ri = Invoke-RestMethod -Method Post -Uri 'http://localhost:8660/api/proyectos/ia-acept/exportar' -Headers $h `
         -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bodyIA))
       $lineaIA = $ri.linea
     } catch {
@@ -220,13 +223,13 @@ try {
       "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   }
   if ($semana -and $Chrome) {
-    $dev = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'npx vite --port 8600 --strictPort' -WorkingDirectory $curso -WindowStyle Hidden -PassThru
+    $dev = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'npx vite --port 8680 --strictPort' -WorkingDirectory $curso -WindowStyle Hidden -PassThru
     $procs += $dev
     $nombre = [IO.Path]::GetFileNameWithoutExtension($semana.Name)
     $shot = Join-Path $tmp 'sandbox.png'
-    if (Wait-Http "http://localhost:8600/semanas/$nombre/" 60) {
+    if (Wait-Http "http://localhost:8680/semanas/$nombre/" 60) {
       # Perfil propio: con el Chrome del usuario abierto, el perfil por defecto delega en él y no hay captura.
-      Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot", "http://localhost:8600/semanas/$nombre/#/1") $tmp | Out-Null
+      Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot", "http://localhost:8680/semanas/$nombre/#/1") $tmp | Out-Null
       # En Windows chrome.exe devuelve el control enseguida y escribe la captura después.
       for ($i = 0; $i -lt 45 -and -not (Test-Path $shot); $i++) { Start-Sleep -Seconds 1 }
       Start-Sleep -Seconds 3
@@ -244,7 +247,7 @@ try {
       $shot2 = Join-Path $tmp 'sandbox-html.png'
       $ok2 = $false; $detalle2 = ''
       if ($lineaHtml) {
-        Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome2')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot2", "http://localhost:8600/semanas/$nombre/#/2") $tmp | Out-Null
+        Run $Chrome @('--headless=new', "--user-data-dir=$(Join-Path $tmp 'chrome2')", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot2", "http://localhost:8680/semanas/$nombre/#/2") $tmp | Out-Null
         for ($i = 0; $i -lt 45 -and -not (Test-Path $shot2); $i++) { Start-Sleep -Seconds 1 }
         Start-Sleep -Seconds 3
         if (Test-Path $shot2) {
@@ -267,13 +270,13 @@ try {
       # 10 (captura). El recurso de la IA en #/3, con las mismas comprobaciones que SANDBOX_HTML.
       if ($ConIA -and -not $flags.Contains('IA_REAL')) {
         if ($lineaIA -and $lineaHtml) {
-          $c3 = Test-Slide $Chrome "http://localhost:8600/semanas/$nombre/#/3" (Join-Path $tmp 'sandbox-ia.png') (Join-Path $tmp 'chrome3')
+          $c3 = Test-Slide $Chrome "http://localhost:8680/semanas/$nombre/#/3" (Join-Path $tmp 'sandbox-ia.png') (Join-Path $tmp 'chrome3')
           if (Test-Path (Join-Path $tmp 'sandbox-ia.png')) { Copy-Item (Join-Path $tmp 'sandbox-ia.png') (Join-Path ([IO.Path]::GetTempPath()) "forge-local-sandbox-ia-$id.png") }
           Flag 'IA_REAL' $c3.ok $c3.detalle
         } else { Flag 'IA_REAL' $false 'sin línea del recurso de la IA' }
       }
     } else {
-      Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8600 (¿puerto ocupado?)'
+      Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8680 (¿puerto ocupado?)'
       Flag 'SANDBOX_HTML' $false 'el curso no respondió'
     }
   } else { Flag 'SANDBOX' $false 'sin Chrome o sin semana'; Flag 'SANDBOX_HTML' $false 'sin Chrome o sin semana' }
