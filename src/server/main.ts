@@ -9,9 +9,11 @@ const config = { ...loadLocalConfig(), webDir: resolve(import.meta.dirname, '../
 const library = createLibrary(config.libraryRoot);
 const vistas = createVistaStore();
 // La clave del docente vive en el almacén de credenciales de Windows; fuera de Windows (desarrollo), solo en memoria.
-const clave = process.platform === 'win32' ? almacenWindows() : almacenMemoria();
+// FORGE_IA_ALMACEN=memoria: la aceptación prueba «sin clave» sin leer ni tocar la clave real del docente.
+const soloMemoria = process.platform !== 'win32' || process.env.FORGE_IA_ALMACEN === 'memoria';
+const clave = soloMemoria ? almacenMemoria() : almacenWindows();
 const app = await buildApp({ library, config, vistas, clave, logger: true });
-if (process.platform !== 'win32') app.log.warn('Clave de IA solo en memoria: este sistema no es Windows');
+if (soloMemoria) app.log.warn('Clave de IA solo en memoria (no es Windows o FORGE_IA_ALMACEN=memoria)');
 const run = await buildRunApp({ config, vistas, logger: true });
 
 try {

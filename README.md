@@ -18,7 +18,7 @@ Tras «Enviar a un curso», Forge escribe `<curso>\public\actividades\forge-<id>
 y muestra la línea `oc-l-web` para pegar en la semana de Author. Aceptación de punta a punta: `docs/acceptance.md`.
 
 ## Crear un recurso
-«Nuevo recurso» ofrece cuatro formas; todas pasan por la misma validación antes de salir hacia Author:
+«Nuevo recurso» ofrece cinco formas (la quinta, la IA, más abajo); todas pasan por la misma validación antes de salir hacia Author:
 
 - **Diagrama (Mermaid):** se escribe el código y se exporta con dos imágenes (claro y oscuro).
 - **Péndulo** y **Preguntas con retroalimentación:** se llena un formulario; Forge genera el HTML al guardar.
@@ -30,13 +30,27 @@ Los recursos HTML se ven en una **vista previa igual a la de Author** (iframe `s
 `127.0.0.1:8621`, 1280×720) con una sonda que informa errores, bloqueos de CSP y controles dentro de la zona reservada de Author
 (240×64 abajo a la derecha). «Enviar a un curso» solo se activa cuando la vista está «Lista para Author». La sonda nunca va en el paquete.
 
+## Usar la IA
+«Nuevo recurso» → «Pedírselo a la IA»: el docente describe lo que quiere y Claude (`claude-opus-5-5`) escribe un HTML de un solo
+archivo con las reglas del paquete. En un recurso de código, «Pedir cambios a la IA» modifica la versión guardada.
+
+- **Clave del docente:** botón «IA» del encabezado. Se crea en `https://platform.claude.com/` y el uso se cobra a esa cuenta.
+  Forge la guarda en el almacén de credenciales de Windows (recurso `WillEdTech Forge`, usuario `anthropic`). Nunca vuelve a la
+  interfaz ni va a la biblioteca, a los paquetes o a los registros. Sin clave, el modo IA aparece desactivado.
+- **Qué se envía a Anthropic:** solo la descripción, el HTML vigente (si se piden cambios) y las instrucciones de Forge.
+  No escribas datos de estudiantes.
+- **Validación:** lo generado pasa por la misma validación que el código pegado. Si falla, Forge reintenta una vez con los errores;
+  si vuelve a fallar, no guarda nada y muestra los errores. Después, la vista previa decide si se puede enviar.
+- Generar tarda de 1 a 3 minutos; «Cancelar» (o cerrar la pestaña) detiene la llamada y no guarda nada.
+- Decisión y riesgos: `docs/adr/0005-proveedor-de-ia-y-clave.md`.
+
 ## Desarrollo
 ```bash
 npm ci
 npm run typecheck && npm run lint && npm run build && npm test
 npm start          # http://localhost:8620
 ```
-Variables opcionales: `.env.example` (`FORGE_APP_PORT`, `FORGE_RUN_PORT`, `FORGE_BIBLIOTECA`).
+Variables opcionales: `.env.example` (`FORGE_APP_PORT`, `FORGE_RUN_PORT`, `FORGE_BIBLIOTECA`, `FORGE_IA_MODELO`, `FORGE_IA_ALMACEN`).
 
 ## Licencia
 Propietaria (`LICENSE`). Avisos de terceros: `npm run licenses` → `THIRD_PARTY_NOTICES.md`.

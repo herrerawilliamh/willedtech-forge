@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Aceptación de punta a punta de Forge local (hitos 1 y 2): biblioteca, plantillas y paquetes forge-paquete-v1 en un curso de Author.
+  Aceptación de punta a punta de Forge local (hitos 1, 2 y 3): biblioteca, plantillas y paquetes forge-paquete-v1 en un curso de Author.
 
 .DESCRIPTION
   Imprime una bandera por paso (PASO=PASS|FAIL) y FORGE_LOCAL_VERIFIED=YES solo si todas son PASS.
@@ -16,20 +16,27 @@
        PASS si la zona central tiene más de un color (el diagrama se ve dentro del iframe aislado).
     8. SANDBOX_HTML: igual sobre #/2 (preguntas). Además, la zona reservada (240x64 abajo a la derecha) solo tiene
        el fondo o los controles grises de Author: ningún píxel saturado (los botones de la plantilla son de color).
-    9. LIMPIEZA: detiene solo los procesos que inició y borra la carpeta temporal.
+    9. IA_SIN_CLAVE: un segundo Forge (puertos 8630/8631, FORGE_IA_ALMACEN=memoria, sin clave): GET /api/ia/estado da
+       configurada:false y POST /api/ia/crear da 409 ia_sin_clave. No gasta dinero, no toca la clave real y corre siempre.
+   10. IA_REAL (solo con -ConIA): usa la clave ya guardada en el almacén de Windows, crea «Clasifica animales vertebrados
+       e invertebrados» con la IA, lo exporta al curso (#/3) y lo captura igual que SANDBOX_HTML. Cuesta una llamada al modelo.
+   11. LIMPIEZA: detiene solo los procesos que inició y borra la carpeta temporal.
   No toca %LOCALAPPDATA%\WillEdTech\ForgeLocal ni la biblioteca real de Documentos.
   Nota: el paso 1 corre en contenedor; después, dist/ y node_modules quedan compilados para Linux.
   Para el paso 4 en el host, dist/ debe existir (es JavaScript puro: sirve igual en Windows).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\acceptance\forge-local-acceptance.ps1
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\acceptance\forge-local-acceptance.ps1 -ConIA
 #>
 [CmdletBinding()]
 param(
   [string]$Repo = '',
   [string]$Author = 'D:\Aplicaciones NO BORRAR\willedtech-author',
   [string]$Chrome = '',
-  [switch]$SkipContainer
+  [switch]$SkipContainer,
+  [switch]$ConIA
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -70,6 +77,24 @@ function New-TestPng([string]$fg, [string]$bg) {
   return (& node -e $code $fg $bg)
 }
 
+function Test-Slide([string]$chromeExe, [string]$url, [string]$shot, [string]$profile) {
+  # Captura 1280x720 de una diapositiva: se ve (más de un color al centro) y la zona reservada no tiene píxeles de color.
+  Run $chromeExe @('--headless=new', "--user-data-dir=$profile", '--disable-gpu', '--hide-scrollbars', '--window-size=1280,720', '--virtual-time-budget=8000', "--screenshot=$shot", $url) $tmp | Out-Null
+  for ($i = 0; $i -lt 45 -and -not (Test-Path $shot); $i++) { Start-Sleep -Seconds 1 }
+  Start-Sleep -Seconds 3
+  if (-not (Test-Path $shot)) { return @{ ok = $false; detalle = 'sin captura' } }
+  Add-Type -AssemblyName System.Drawing
+  $bmp = [Drawing.Bitmap]::FromFile($shot); $colors = @{}; $saturados = 0
+  for ($x = 320; $x -lt 960; $x += 16) { for ($y = 180; $y -lt 540; $y += 16) { $colors[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
+  for ($x = $bmp.Width - 240; $x -lt $bmp.Width; $x += 2) { for ($y = $bmp.Height - 64; $y -lt $bmp.Height; $y += 2) {
+    $c = $bmp.GetPixel($x, $y)
+    $sat = [Math]::Max([Math]::Max($c.R, $c.G), $c.B) - [Math]::Min([Math]::Min($c.R, $c.G), $c.B)
+    if ($sat -gt 48) { $saturados++ }
+  } }
+  $bmp.Dispose()
+  return @{ ok = ($colors.Count -gt 1) -and ($saturados -eq 0); detalle = "colores centro=$($colors.Count); píxeles de color en la zona reservada=$saturados" }
+}
+
 try {
   # 1. Compilación y pruebas en contenedor
   if ($SkipContainer) { Flag 'CTR_CHECKS' $true 'omitido (-SkipContainer)' } else {
@@ -98,6 +123,7 @@ try {
   $procs += $forge
   $linea = $null
   $lineaHtml = $null
+  $lineaIA = $null
   if (Wait-Http 'http://localhost:8620/api/health') {
     $h = @{ Origin = 'http://localhost:8620' }
     $crear = ConvertTo-Json @{ id = 'acept'; titulo = 'Aceptación'; fuente = 'graph TD;A-->B' }
@@ -135,6 +161,47 @@ try {
     Flag 'EXPORT' $false 'Forge no respondió en http://localhost:8620 (salida de Forge en el registro)'
   }
 
+  # 9. IA sin clave: otro Forge con la clave solo en memoria (vacía) y otros puertos; la clave real no se lee ni se toca.
+  $env:FORGE_IA_ALMACEN = 'memoria'; $env:FORGE_APP_PORT = '8630'; $env:FORGE_RUN_PORT = '8631'
+  $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib-sin-clave'
+  $forge2 = Start-Process -FilePath 'node' -ArgumentList 'dist\server\server\main.js' -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput (Join-Path $tmp 'forge2.out.txt') -RedirectStandardError (Join-Path $tmp 'forge2.err.txt')
+  $procs += $forge2
+  Remove-Item Env:FORGE_IA_ALMACEN, Env:FORGE_APP_PORT, Env:FORGE_RUN_PORT -ErrorAction SilentlyContinue
+  $env:FORGE_BIBLIOTECA = Join-Path $tmp 'bib'
+  $okSin = $false; $detSin = ''
+  if (Wait-Http 'http://localhost:8630/api/health') {
+    $estado = Invoke-RestMethod -Uri 'http://localhost:8630/api/ia/estado'
+    $cuerpo = ConvertTo-Json @{ id = 'ia-sin-clave'; titulo = 'Sin clave'; tipo = 'interactivo'; descripcion = 'Un recurso cualquiera' }
+    $codigo = 0
+    try {
+      Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://localhost:8630/api/ia/crear' -Headers @{ Origin = 'http://localhost:8630' } `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($cuerpo)) | Out-Null
+      $codigo = 200
+    } catch { if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode } }
+    $okSin = ($estado.configurada -eq $false) -and ($codigo -eq 409)
+    $detSin = "configurada=$($estado.configurada); crear=$codigo"
+  } else { $detSin = 'el Forge sin clave no respondió en http://localhost:8630' }
+  if ($forge2 -and -not $forge2.HasExited) { & taskkill /PID $forge2.Id /T /F *> $null }
+  Flag 'IA_SIN_CLAVE' $okSin $detSin
+
+  # 10. IA real (solo con -ConIA): usa la clave guardada en el almacén de Windows. Cuesta una llamada al modelo.
+  if ($ConIA -and $linea) {
+    try {
+      $h = @{ Origin = 'http://localhost:8620' }
+      $ia = ConvertTo-Json @{ id = 'ia-acept'; titulo = 'Vertebrados e invertebrados'; tipo = 'interactivo'; descripcion = 'Clasifica animales vertebrados e invertebrados' }
+      Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/ia/crear' -Headers $h -TimeoutSec 360 `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ia)) | Out-Null
+      $bodyIA = ConvertTo-Json @{ curso = $curso; descripcion = 'Clasificación de animales generada con IA' }
+      $ri = Invoke-RestMethod -Method Post -Uri 'http://localhost:8620/api/proyectos/ia-acept/exportar' -Headers $h `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($bodyIA))
+      $lineaIA = $ri.linea
+    } catch {
+      Add-Content -Path $log -Value $_.ToString()
+      Flag 'IA_REAL' $false $_.Exception.Message
+    }
+  }
+
   # 6. Verificación de Author: diagrama como segunda diapositiva y preguntas como tercera
   $semana = Get-ChildItem (Join-Path $curso 'semanas') -Filter '*_semana1.md' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($linea -and $semana) {
@@ -142,6 +209,7 @@ try {
     $i = $md.IndexOf("`n---")
     $slide = "`n---`n`n## Aceptación`n$linea`n`nNotes:`nRecurso de Forge forge-acept."
     if ($lineaHtml) { $slide += "`n---`n`n## Preguntas`n$lineaHtml`n`nNotes:`nRecurso de Forge forge-preguntas-acept." }
+    if ($lineaHtml -and $lineaIA) { $slide += "`n---`n`n## Clasificación (IA)`n$lineaIA`n`nNotes:`nRecurso de Forge forge-ia-acept." }
     [IO.File]::WriteAllText($semana.FullName, $md.Insert($i, $slide), (New-Object Text.UTF8Encoding $false))
     Flag 'AUTHOR_ESTRUCTURA' (Run 'npm.cmd' @('run', 'test:estructura') $curso)
   } else { Flag 'AUTHOR_ESTRUCTURA' $false 'sin línea o sin semana' }
@@ -195,23 +263,35 @@ try {
         } else { $detalle2 = 'sin captura' }
       } else { $detalle2 = 'sin línea del recurso HTML' }
       Flag 'SANDBOX_HTML' $ok2 $detalle2
+
+      # 10 (captura). El recurso de la IA en #/3, con las mismas comprobaciones que SANDBOX_HTML.
+      if ($ConIA -and -not $flags.Contains('IA_REAL')) {
+        if ($lineaIA -and $lineaHtml) {
+          $c3 = Test-Slide $Chrome "http://localhost:8600/semanas/$nombre/#/3" (Join-Path $tmp 'sandbox-ia.png') (Join-Path $tmp 'chrome3')
+          if (Test-Path (Join-Path $tmp 'sandbox-ia.png')) { Copy-Item (Join-Path $tmp 'sandbox-ia.png') (Join-Path ([IO.Path]::GetTempPath()) "forge-local-sandbox-ia-$id.png") }
+          Flag 'IA_REAL' $c3.ok $c3.detalle
+        } else { Flag 'IA_REAL' $false 'sin línea del recurso de la IA' }
+      }
     } else {
       Flag 'SANDBOX' $false 'el curso no respondió en http://localhost:8600 (¿puerto ocupado?)'
       Flag 'SANDBOX_HTML' $false 'el curso no respondió'
     }
   } else { Flag 'SANDBOX' $false 'sin Chrome o sin semana'; Flag 'SANDBOX_HTML' $false 'sin Chrome o sin semana' }
+  if ($ConIA -and -not $flags.Contains('IA_REAL')) { Flag 'IA_REAL' $false 'no se llegó a capturar la diapositiva' }
 } catch {
   Add-Content -Path $log -Value $_.ToString()
   Write-Host "ERROR: $($_.Exception.Message)"
 } finally {
-  # 9. Limpieza: solo lo que inició este script
+  # 11. Limpieza: solo lo que inició este script
   foreach ($p in $procs) { if ($p -and -not $p.HasExited) { & taskkill /PID $p.Id /T /F *> $null } }
   Remove-Item Env:FORGE_BIBLIOTECA -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 1
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   Flag 'LIMPIEZA' (-not (Test-Path $tmp))
 }
-$all = @('CTR_CHECKS', 'NODE20', 'CURSO', 'EXPORT', 'EXPORT_HTML', 'AUTHOR_ESTRUCTURA', 'SANDBOX', 'SANDBOX_HTML', 'LIMPIEZA') | ForEach-Object { $flags.Contains($_) -and $flags[$_] -eq 'PASS' }
+$pasos = @('CTR_CHECKS', 'NODE20', 'CURSO', 'EXPORT', 'EXPORT_HTML', 'AUTHOR_ESTRUCTURA', 'SANDBOX', 'SANDBOX_HTML', 'IA_SIN_CLAVE', 'LIMPIEZA')
+if ($ConIA) { $pasos += 'IA_REAL' }
+$all = $pasos | ForEach-Object { $flags.Contains($_) -and $flags[$_] -eq 'PASS' }
 Write-Host ("FORGE_LOCAL_VERIFIED=" + $(if ($all -notcontains $false) { 'YES' } else { 'NO' }))
 Write-Host "Registro: $log"
 if ($all -contains $false) { exit 1 }
