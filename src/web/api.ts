@@ -68,7 +68,7 @@ const MESSAGES: Record<string, string> = {
   forma_invalida: 'Ese cambio no corresponde a este recurso. Recarga e inténtalo de nuevo.',
   cuerpo_invalido: 'Petición inválida.',
   restauracion_fallida: 'No se pudo enviar y la versión anterior no volvió a su sitio.',
-  version_cambio: 'El diagrama cambió mientras se enviaba. Inténtalo de nuevo.',
+  version_cambio: 'El recurso cambió mientras se procesaba. Recarga e inténtalo de nuevo.',
   bad_host: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
   bad_origin: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
   bad_request: 'Revisa los datos e inténtalo de nuevo.',
@@ -82,6 +82,7 @@ const MESSAGES: Record<string, string> = {
   ia_corte: 'El recurso salió demasiado largo. Pide algo más sencillo.',
   ia_invalido: 'La IA generó código que no cumple las reglas de Author:',
   ia_cancelada: 'Generación cancelada.',
+  ia_ocupada: 'La IA ya está trabajando en este recurso. Espera a que termine.',
   not_found: 'No se encontró el recurso.',
 };
 export function describe(e: unknown): string {

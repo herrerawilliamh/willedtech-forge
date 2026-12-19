@@ -180,6 +180,79 @@ describe('modo IA: crear y pedir cambios', () => {
     expect((await app.inject({ url: '/api/proyectos/ia-agua', headers: H })).statusCode).toBe(404);
   });
 
+  it('el docente edita mientras la IA trabaja → 409 version_cambio y no se guarda sobre su cambio', async () => {
+    await crear(CREAR);
+    let avisar!: () => void;
+    const empezo = new Promise<void>((ok) => { avisar = ok; });
+    let soltar!: () => void;
+    const listo = new Promise<void>((ok) => { soltar = ok; });
+    respuestas = [async () => { avisar(); await listo; return HTML_OK('IA'); }];
+    const pendiente = cambios('ia-agua', { descripcion: 'Otro cambio' });
+    await empezo;
+    const mano = await app.inject({ method: 'PUT', url: '/api/proyectos/ia-agua', headers: W, payload: { codigo: HTML_OK('Mano') } });
+    expect(mano.statusCode).toBe(200);
+    soltar();
+    const r = await pendiente;
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe('version_cambio');
+    expect(await versiones('ia-agua')).toEqual(['1.json', '2.json']);
+    const ultima = (await library.get('ia-agua')).ultima;
+    expect(ultima.fuente).toBe(HTML_OK('Mano'));
+  });
+
+  it('save con versión esperada: si otra escritura ganó el número, no salta al siguiente', async () => {
+    await crear(CREAR);
+    await expect(library.save('ia-agua', HTML_OK('B'), { forma: 'codigo' }, { esperada: 0 })).rejects.toMatchObject({ code: 'version_cambio' });
+    const v = await library.save('ia-agua', HTML_OK('C'), { forma: 'codigo' }, { esperada: 1 });
+    expect(v.n).toBe(2);
+    expect(await versiones('ia-agua')).toEqual(['1.json', '2.json']);
+  });
+
+  it('doble envío sobre el mismo recurso → el segundo da 409 ia_ocupada sin llamar al modelo', async () => {
+    await crear(CREAR);
+    llamadas = [];
+    let avisar!: () => void;
+    const empezo = new Promise<void>((ok) => { avisar = ok; });
+    let soltar!: () => void;
+    const listo = new Promise<void>((ok) => { soltar = ok; });
+    respuestas = [async () => { avisar(); await listo; return HTML_OK('IA'); }];
+    const primero = cambios('ia-agua', { descripcion: 'Uno' });
+    await empezo;
+    const segundo = await cambios('ia-agua', { descripcion: 'Dos' });
+    expect(segundo.statusCode).toBe(409);
+    expect(segundo.json().error).toBe('ia_ocupada');
+    soltar();
+    expect((await primero).statusCode).toBe(200);
+    expect(llamadas).toHaveLength(1);
+    // Al terminar se libera: un nuevo pedido funciona.
+    respuestas = [HTML_OK('Otra')];
+    expect((await cambios('ia-agua', { descripcion: 'Tres' })).statusCode).toBe(200);
+  });
+
+  it('dos crear simultáneos con el mismo id → uno 201 y otro 409 ia_ocupada, una sola llamada', async () => {
+    let soltar!: () => void;
+    const listo = new Promise<void>((ok) => { soltar = ok; });
+    let avisar!: () => void;
+    const empezo = new Promise<void>((ok) => { avisar = ok; });
+    respuestas = [async () => { avisar(); await listo; return HTML_OK(); }];
+    const a = crear(CREAR);
+    await empezo;
+    const b = await crear(CREAR);
+    expect(b.statusCode).toBe(409);
+    expect(b.json().error).toBe('ia_ocupada');
+    soltar();
+    expect((await a).statusCode).toBe(201);
+    expect(llamadas).toHaveLength(1);
+  });
+
+  it('un fallo o cancelación libera el recurso para el siguiente pedido', async () => {
+    await crear(CREAR);
+    respuestas = [async () => { throw new CodedError('ia_limite'); }];
+    expect((await cambios('ia-agua', { descripcion: 'Uno' })).statusCode).toBe(429);
+    respuestas = [HTML_OK('Bien')];
+    expect((await cambios('ia-agua', { descripcion: 'Dos' })).statusCode).toBe(200);
+  });
+
   it('tras generar, ningún archivo de la biblioteca contiene la clave', async () => {
     await crear(CREAR);
     await cambios('ia-agua', { descripcion: 'Otro cambio' });

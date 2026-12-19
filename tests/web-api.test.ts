@@ -125,6 +125,7 @@ describe('cliente de la API local (hito 3, modo IA)', () => {
     ['ia_rechazo', 'La IA no quiso generar esto. Reformula la descripción.'],
     ['ia_corte', 'El recurso salió demasiado largo. Pide algo más sencillo.'],
     ['ia_cancelada', 'Generación cancelada.'],
+    ['ia_ocupada', 'La IA ya está trabajando en este recurso. Espera a que termine.'],
   ])('describe %s', (code, texto) => {
     expect(describeErr(new ApiError(400, code))).toBe(texto);
   });

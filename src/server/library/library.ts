@@ -30,14 +30,18 @@ export type Library = {
   create(id: string, titulo: string, fuente: string, opts?: { tipo: Tipo; origen: Origen }): Promise<Proyecto>;
   get(id: string): Promise<{ proyecto: Proyecto; ultima: Version }>;
   /** Sin `origen`: conserva la forma de la última versión (salvo plantilla, que exige sus valores). */
-  save(id: string, fuente: string, origen?: Origen): Promise<Version>;
+  /**
+   * Guarda una versión nueva. Con `esperada`, solo si la vigente sigue siendo esa y escribiendo
+   * exactamente la siguiente: si otra escritura se adelantó, `version_cambio` (nunca salta de número).
+   */
+  save(id: string, fuente: string, origen?: Origen, opts?: { esperada?: number }): Promise<Version>;
   getVersion(id: string, n: number): Promise<Version>;
   /** Mueve el proyecto a `<root>/.papelera/<id>-<fecha>-<azar>`: se puede recuperar a mano. */
   remove(id: string): Promise<void>;
 };
 
 export type LibraryErrorCode =
-  | 'id_invalido' | 'titulo_invalido' | 'ya_existe' | 'no_existe' | 'fuente_grande' | 'ya_es_codigo' | 'forma_invalida';
+  | 'id_invalido' | 'titulo_invalido' | 'ya_existe' | 'no_existe' | 'fuente_grande' | 'ya_es_codigo' | 'forma_invalida' | 'version_cambio';
 export class LibraryError extends Error {
   constructor(readonly code: LibraryErrorCode) { super(code); }
 }
@@ -150,8 +154,8 @@ export function createLibrary(root: string): Library {
     return readVersion(id, n);
   }
 
-  /** Crea `<n>.json` con el primer número libre desde `from`. */
-  async function writeNewVersion(id: string, from: number, fuente: string, origen: Origen): Promise<Version> {
+  /** Crea `<n>.json` con el primer número libre desde `from` (con `exacta`, solo `from`, atómico con `wx`). */
+  async function writeNewVersion(id: string, from: number, fuente: string, origen: Origen, exacta = false): Promise<Version> {
     for (let n = from; ; n++) {
       const v: Version = { n, creado: new Date().toISOString(), origen, fuente };
       try {
@@ -159,6 +163,7 @@ export function createLibrary(root: string): Library {
         return v;
       } catch (e) {
         if (!isCode(e, 'EEXIST')) throw e;
+        if (exacta) throw new LibraryError('version_cambio');
       }
     }
   }
@@ -209,15 +214,17 @@ export function createLibrary(root: string): Library {
       return { proyecto: { ...proyecto, version: ultima.n }, ultima };
     },
 
-    async save(id, fuente, pedido) {
+    async save(id, fuente, pedido, opts) {
       id = checkId(id);
       const proyecto = await readProyecto(id);
       fuente = checkFuente(fuente, proyecto.tipo);
       const ultima = await latest(id);
+      const esperada = opts?.esperada;
+      if (esperada !== undefined && ultima.n !== esperada) throw new LibraryError('version_cambio');
       const origen = nextOrigen(ultima.origen, pedido);
       checkOrigen(proyecto.tipo, origen);
       if (ultima.fuente === fuente && sameOrigen(ultima.origen, origen)) return ultima;
-      const v = await writeNewVersion(id, ultima.n + 1, fuente, origen);
+      const v = await writeNewVersion(id, ultima.n + 1, fuente, origen, esperada !== undefined);
       // proyecto.json es informativo (la vigente es la mayor en disco); nunca baja de número.
       const n = (await versionNumbers(id)).at(-1) ?? v.n;
       if (n > proyecto.version) await writeJsonAtomic(join(dir(id), 'proyecto.json'), { ...proyecto, version: n });

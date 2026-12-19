@@ -86,28 +86,44 @@ export function iaRoutes(api: FastifyInstance, d: IaDeps) {
     }
   }
 
+  /**
+   * Una generación activa por id en este proceso: un doble envío no gasta otra llamada ni
+   * deja versiones en orden de llegada. El segundo recibe `ia_ocupada` (no se encola).
+   */
+  const activas = new Set<string>();
+  async function enExclusiva<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    if (activas.has(id)) throw new CodedError('ia_ocupada');
+    activas.add(id);
+    try { return await fn(); } finally { activas.delete(id); }
+  }
+
   api.post('/api/ia/crear', async (req, reply) => {
     const b = IaCrearBody.parse(req.body);
     // Lo que se puede comprobar antes de gastar una llamada al modelo.
     if (!ProjectId.safeParse(b.id).success) throw new CodedError('id_invalido');
     const titulo = Titulo.safeParse(b.titulo);
     if (!titulo.success) throw new CodedError('titulo_invalido');
-    if (await access(join(d.library.root, b.id)).then(() => true, () => false)) throw new CodedError('ya_existe');
-
-    const r = await generarValido(reply, { descripcion: b.descripcion, tipo: b.tipo }, b.id, titulo.data);
-    await d.library.create(b.id, titulo.data, r.html, { tipo: b.tipo, origen: { forma: 'ia', descripcion: b.descripcion, modelo: r.modelo } });
-    return reply.code(201).send({ ...(await d.library.get(b.id)), notas: r.notas });
+    return enExclusiva(b.id, async () => {
+      if (await access(join(d.library.root, b.id)).then(() => true, () => false)) throw new CodedError('ya_existe');
+      const r = await generarValido(reply, { descripcion: b.descripcion, tipo: b.tipo }, b.id, titulo.data);
+      await d.library.create(b.id, titulo.data, r.html, { tipo: b.tipo, origen: { forma: 'ia', descripcion: b.descripcion, modelo: r.modelo } });
+      return reply.code(201).send({ ...(await d.library.get(b.id)), notas: r.notas });
+    });
   });
 
   api.post<{ Params: { id: string } }>('/api/proyectos/:id/ia', async (req, reply) => {
     const b = IaCambiosBody.parse(req.body);
     const { proyecto, ultima } = await d.library.get(req.params.id);
-    if (proyecto.tipo === 'diagrama') throw new CodedError('forma_invalida');
+    const tipo = proyecto.tipo;
+    if (tipo === 'diagrama') throw new CodedError('forma_invalida');
     // Igual que «Pasar a código»: la plantilla deja de regenerarse desde el formulario, y el docente lo confirma.
     if (ultima.origen.forma === 'plantilla' && b.pasarACodigo !== true) throw new CodedError('forma_invalida');
 
-    const r = await generarValido(reply, { descripcion: b.descripcion, tipo: proyecto.tipo, actual: ultima.fuente }, proyecto.id, proyecto.titulo);
-    const v = await d.library.save(proyecto.id, r.html, { forma: 'ia', descripcion: b.descripcion, modelo: r.modelo });
-    return { ...v, notas: r.notas };
+    return enExclusiva(proyecto.id, async () => {
+      const r = await generarValido(reply, { descripcion: b.descripcion, tipo, actual: ultima.fuente }, proyecto.id, proyecto.titulo);
+      // La IA trabajó sobre `ultima`: si el docente guardó otra versión mientras tanto, no se pisa su cambio.
+      const v = await d.library.save(proyecto.id, r.html, { forma: 'ia', descripcion: b.descripcion, modelo: r.modelo }, { esperada: ultima.n });
+      return { ...v, notas: r.notas };
+    });
   });
 }

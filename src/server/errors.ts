@@ -8,7 +8,7 @@ const CODE_STATUS: Record<string, number> = {
   ya_existe: 409, version_cambio: 409, ya_es_codigo: 409, no_existe: 404, restauracion_fallida: 500,
   // Modo IA: nunca 401 (la app no tiene sesión que renovar); el texto para el docente lo pone la web.
   ia_sin_clave: 409, ia_clave_invalida: 400, ia_sin_credito: 402, ia_limite: 429, ia_no_disponible: 503,
-  ia_rechazo: 422, ia_corte: 422, ia_invalido: 422, ia_cancelada: 499,
+  ia_rechazo: 422, ia_corte: 422, ia_invalido: 422, ia_cancelada: 499, ia_ocupada: 409,
 };
 
 export class HttpError extends Error {
