@@ -18,7 +18,9 @@ export type Tipo = (typeof TIPOS_PROYECTO)[number];
 export type Origen =
   | { forma: 'mermaid' }
   | { forma: 'plantilla'; plantilla: string; plantillaVersion: number; valores: unknown }
-  | { forma: 'codigo' };
+  | { forma: 'codigo' }
+  /** Generado por la IA: la descripción que lo pidió y el modelo que respondió. Como código, nunca vuelve a plantilla. */
+  | { forma: 'ia'; descripcion: string; modelo: string };
 export type Proyecto = { id: string; titulo: string; tipo: Tipo; creado: string; version: number };
 export type Version = { n: number; creado: string; origen: Origen; fuente: string };
 export type Library = {
@@ -47,6 +49,7 @@ export const OrigenSchema = z.discriminatedUnion('forma', [
   z.object({ forma: z.literal('mermaid') }),
   z.object({ forma: z.literal('plantilla'), plantilla: z.string().min(1).max(60), plantillaVersion: z.number().int().min(1), valores: z.unknown() }),
   z.object({ forma: z.literal('codigo') }),
+  z.object({ forma: z.literal('ia'), descripcion: z.string().max(4000), modelo: z.string().max(100) }),
 ]);
 const VersionFile = z.object({
   n: z.number().int().min(1), creado: z.string(), origen: OrigenSchema, fuente: z.string(),
@@ -71,15 +74,17 @@ function checkFuente(fuente: unknown, tipo: Tipo): string {
 function checkOrigen(tipo: Tipo, origen: Origen) {
   if ((tipo === 'diagrama') !== (origen.forma === 'mermaid')) throw new LibraryError('forma_invalida');
 }
-/** Transiciones de forma: código nunca vuelve a plantilla; plantilla solo pasa a código explícitamente. */
+/** Transiciones de forma: código o IA nunca vuelven a plantilla; plantilla solo pasa a código explícitamente. */
 function nextOrigen(ultima: Origen, pedido: Origen | undefined): Origen {
   if (!pedido) {
     // Guardar texto a mano sobre una plantilla dejaría valores viejos: se exige pasar a código.
     if (ultima.forma === 'plantilla') throw new LibraryError('forma_invalida');
+    // Editar a mano lo que hizo la IA: la descripción ya no describe la fuente.
+    if (ultima.forma === 'ia') return { forma: 'codigo' };
     return ultima;
   }
   if (pedido.forma === 'plantilla') {
-    if (ultima.forma === 'codigo') throw new LibraryError('ya_es_codigo');
+    if (ultima.forma === 'codigo' || ultima.forma === 'ia') throw new LibraryError('ya_es_codigo');
     if (ultima.forma === 'plantilla' && ultima.plantilla !== pedido.plantilla) throw new LibraryError('forma_invalida');
   }
   return pedido;

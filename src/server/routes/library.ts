@@ -49,7 +49,7 @@ export function libraryRoutes(api: FastifyInstance, library: Library) {
     if ('plantilla' in b) {
       // Primero la forma: si ya es código, 409 aunque los valores también estén mal.
       const { ultima } = await library.get(req.params.id);
-      if (ultima.origen.forma === 'codigo') throw new CodedError('ya_es_codigo');
+      if (ultima.origen.forma === 'codigo' || ultima.origen.forma === 'ia') throw new CodedError('ya_es_codigo');
       const g = desdePlantilla(b.plantilla, b.valores);
       return library.save(req.params.id, g.fuente, g.origen);
     }
