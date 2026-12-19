@@ -89,3 +89,54 @@ describe('cliente de la API local (hito 2)', () => {
     expect(describeErr(e2)).toBe('El recurso no cumple las reglas de Author: index.html: usa una URL externa: https://x');
   });
 });
+
+describe('cliente de la API local (hito 3, modo IA)', () => {
+  it('iaCrear hace POST con el cuerpo esperado y pasa la señal', async () => {
+    const calls = mockFetch(201, { proyecto: {}, ultima: {}, notas: '' });
+    const ctl = new AbortController();
+    await api.iaCrear('agua', 'Agua', 'interactivo', 'Un juego', ctl.signal);
+    expect(calls[0]!.url).toBe('/api/ia/crear');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(calls[0]!.init.signal).toBe(ctl.signal);
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ id: 'agua', titulo: 'Agua', tipo: 'interactivo', descripcion: 'Un juego' });
+  });
+
+  it('iaCambios, estado y clave usan el método y la URL esperados', async () => {
+    const calls = mockFetch(200, {});
+    const ctl = new AbortController();
+    await api.iaCambios('a/b', 'Más grande', ctl.signal);
+    await api.iaCambios('p', 'x', ctl.signal, true);
+    await api.iaEstado(); await api.iaGuardarClave('sk-ant-x'); await api.iaBorrarClave();
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
+      'POST /api/proyectos/a%2Fb/ia', 'POST /api/proyectos/p/ia', 'GET /api/ia/estado', 'PUT /api/ia/clave', 'DELETE /api/ia/clave',
+    ]);
+    expect(calls[0]!.init.signal).toBe(ctl.signal);
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ descripcion: 'Más grande' });
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ descripcion: 'x', pasarACodigo: true });
+    expect(JSON.parse(String(calls[3]!.init.body))).toEqual({ clave: 'sk-ant-x' });
+  });
+
+  it.each([
+    ['ia_sin_clave', 'Configura tu clave de Anthropic para usar la IA.'],
+    ['ia_clave_invalida', 'La clave no es válida. Revísala en Configurar IA.'],
+    ['ia_sin_credito', 'Tu cuenta de Anthropic no tiene crédito disponible.'],
+    ['ia_limite', 'Demasiadas peticiones seguidas. Espera un minuto.'],
+    ['ia_no_disponible', 'El servicio de IA no responde. Inténtalo más tarde.'],
+    ['ia_rechazo', 'La IA no quiso generar esto. Reformula la descripción.'],
+    ['ia_corte', 'El recurso salió demasiado largo. Pide algo más sencillo.'],
+    ['ia_cancelada', 'Generación cancelada.'],
+  ])('describe %s', (code, texto) => {
+    expect(describeErr(new ApiError(400, code))).toBe(texto);
+  });
+
+  it('describe ia_invalido con la lista de errores', () => {
+    expect(describeErr(new ApiError(422, 'ia_invalido', ['index.html: usa localStorage']))).toBe(
+      'La IA generó código que no cumple las reglas de Author: index.html: usa localStorage');
+  });
+
+  it('una petición abortada se describe como cancelada', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('aborted', 'AbortError'); }));
+    const e = await api.iaCrear('a', 'A', 'interactivo', 'x', new AbortController().signal).catch((x: unknown) => x);
+    expect(describeErr(e)).toBe('Generación cancelada.');
+  });
+});

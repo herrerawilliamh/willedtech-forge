@@ -100,3 +100,16 @@ textarea { font: inherit; color: inherit; width: 100%; box-sizing: border-box; p
 .vista-lienzo iframe { display: block; width: 100%; height: 100%; border: 0; }
 .zona { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; border: 2px dashed var(--naranja); background: color-mix(in srgb, var(--naranja) 12%, transparent); color: var(--naranja); font-weight: 700; pointer-events: none; }
 .lista-err { margin: 0; padding-left: 1.25rem; }
+
+/* Modo IA (hito 3) */
+.ok { color: var(--ok); margin: 0 0 .5rem; }
+.aviso { font-size: .85rem; color: var(--muted); border-left: 3px solid var(--naranja); padding-left: .5rem; margin: .25rem 0; }
+.tarjeta.off { opacity: .55; cursor: not-allowed; }
+.tarjeta.off input { cursor: not-allowed; }
+button.link { background: none; border: 0; padding: 0 .1rem; min-height: 44px; color: var(--forge-ink); text-decoration: underline; cursor: pointer; font: inherit; }
+.tools button.ia { min-width: 44px; font-weight: 700; }
+.tools button.ia.on { border-color: var(--ok); color: var(--ok); }
+.pedir-ia { display: grid; gap: .5rem; padding: .75rem; margin: 0 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.pedir-ia h3 { margin: 0; font-size: 1rem; }
+.pedir-ia textarea { width: 100%; resize: vertical; }
+.pedir-ia .actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }

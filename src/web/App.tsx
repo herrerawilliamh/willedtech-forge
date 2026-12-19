@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProyectoDetalleDto, ProyectoDto, TipoDto, VersionDto } from '../shared/api';
 import { getPlantilla } from '../shared/templates';
 import { api, describe, toBase64 } from './api';
+import { ConfigurarIA } from './ConfigurarIA';
 import { Editor } from './Editor';
 import { Logo, Pictograma } from './marca';
 import { EnviarACurso, type Preparado } from './EnviarACurso';
 import type { EstadoVista } from './estadoVista';
 import { FormularioPlantilla } from './FormularioPlantilla';
 import { NuevoRecurso } from './NuevoRecurso';
+import { PedirIA } from './PedirIA';
 import { Runtime, type RuntimeHandle } from './Runtime';
 import { useTheme, type ThemePref } from './theme';
 import { VistaHtml } from './VistaHtml';
@@ -27,7 +29,10 @@ function ThemeSwitch({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePre
   );
 }
 
-function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | 'dark' }) {
+type IaProps = { iaConfigurada: boolean; onConfigurarIA: () => void };
+const CONFIRMAR_CODIGO = 'Vas a editar este recurso como código HTML. Después no podrás volver al formulario.';
+
+function Workspace({ runOrigin, theme, iaConfigurada, onConfigurarIA }: { runOrigin: string; theme: 'light' | 'dark' } & IaProps) {
   const [list, setList] = useState<ProyectoDto[] | null>(null);
   const [actual, setActual] = useState<ProyectoDetalleDto | null>(null);
   const [source, setSource] = useState('');
@@ -110,13 +115,28 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
   });
 
   const pasarACodigo = () => {
-    if (!actual || !window.confirm('Vas a editar este recurso como código HTML. Después no podrás volver al formulario.')) return;
+    if (!actual || !window.confirm(CONFIRMAR_CODIGO)) return;
     void run(async () => {
       const d = await guardarSiHaceFalta();
       const v = aplicar(await api.guardarCodigo(d.proyecto.id, d.ultima.fuente, true));
       setMsg(`Ahora es código (versión ${v.ultima.n}).`);
     });
   };
+
+  /** Pide cambios a la IA sobre la versión guardada; en una plantilla, con la misma confirmación que «Pasar a código». */
+  async function pedirCambios(descripcion: string, signal: AbortSignal): Promise<boolean> {
+    if (!actual) return false;
+    const deCodigo = origen?.forma === 'plantilla';
+    if (deCodigo && !window.confirm(`${CONFIRMAR_CODIGO}\n\nLa IA guardará el resultado como una versión nueva.`)) return false;
+    let ok = false;
+    await run(async () => {
+      const { notas, ...v } = await api.iaCambios(actual.proyecto.id, descripcion, signal, deCodigo);
+      const d = aplicar(v);
+      setMsg(`La IA guardó la versión ${d.ultima.n}. Revísala en la vista previa.${notas ? ` ${notas}` : ''}`);
+      ok = true;
+    });
+    return ok;
+  }
 
   const borrar = () => run(async () => {
     if (!actual) return;
@@ -179,6 +199,11 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
               </div>
             </header>
             {motivo && <p className="muted">{motivo}</p>}
+            {esHtml && (
+              <PedirIA titulo="Pedir cambios a la IA" configurada={iaConfigurada} onConfigurar={onConfigurarIA}
+                disabled={busy || dirty} motivo={dirty ? 'Guarda los cambios antes de pedir cambios a la IA.' : null}
+                onGenerar={pedirCambios} key={actual.proyecto.id} />
+            )}
             <div className="split">
               {origen?.forma === 'plantilla' ? (
                 plantilla ? <FormularioPlantilla plantilla={plantilla} valores={valores} onChange={setValores} disabled={busy} />
@@ -200,7 +225,7 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
             )}
           </>
         )}
-        {creando && <NuevoRecurso onCreado={creado} onClose={() => setCreando(false)} />}
+        {creando && <NuevoRecurso onCreado={creado} onClose={() => setCreando(false)} iaConfigurada={iaConfigurada} onConfigurarIA={onConfigurarIA} />}
       </section>
     </div>
   );
@@ -209,18 +234,25 @@ function Workspace({ runOrigin, theme }: { runOrigin: string; theme: 'light' | '
 export function App() {
   const { pref, setPref, effective } = useTheme();
   const [runOrigin, setRunOrigin] = useState<string | null | undefined>(undefined);
+  const [ia, setIa] = useState(false);
+  const [configIA, setConfigIA] = useState(false);
   useEffect(() => { api.meta().then((m) => setRunOrigin(m.runOrigin), () => setRunOrigin(null)); }, []);
+  useEffect(() => { api.iaEstado().then((e) => setIa(e.configurada), () => setIa(false)); }, []);
   return (
     <>
       <header className="top">
         <a className="brand" href="/" aria-label="WillEdTech Forge, inicio"><Logo /></a>
-        <div className="tools"><ThemeSwitch pref={pref} setPref={setPref} /></div>
+        <div className="tools">
+          <button type="button" className={ia ? 'ia on' : 'ia'} onClick={() => setConfigIA(true)} aria-label={ia ? 'IA configurada' : 'Configurar IA'}>IA</button>
+          <ThemeSwitch pref={pref} setPref={setPref} />
+        </div>
       </header>
       <main id="contenido">
         {runOrigin === undefined ? <p className="muted">Cargando…</p>
-          : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} />
+          : runOrigin ? <Workspace runOrigin={runOrigin} theme={effective} iaConfigurada={ia} onConfigurarIA={() => setConfigIA(true)} />
           : <p className="err" role="alert">Forge no responde. Revisa que su icono siga en la bandeja o vuelve a abrir «Iniciar Forge».</p>}
       </main>
+      {configIA && <ConfigurarIA configurada={ia} onCambio={setIa} onClose={() => setConfigIA(false)} />}
     </>
   );
 }

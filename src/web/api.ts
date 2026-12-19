@@ -1,4 +1,4 @@
-import type { CursosDto, ExportacionDto, ProyectoDetalleDto, ProyectoDto, VersionDto } from '../shared/api';
+import type { CursosDto, ExportacionDto, IaCambiosDto, IaCrearDto, IaEstadoDto, ProyectoDetalleDto, ProyectoDto, VersionDto } from '../shared/api';
 
 export type TipoHtml = 'interactivo' | 'simulacion';
 
@@ -6,9 +6,9 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, public detalles?: string[], public campo?: string) { super(code); }
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
-    method, credentials: 'same-origin',
+    method, credentials: 'same-origin', signal,
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -38,6 +38,14 @@ export const api = {
   borrar: (id: string) => call<void>('DELETE', p(id)),
   cursos: () => call<CursosDto>('GET', '/api/cursos'),
   exportar: (id: string, body: ExportarBody) => call<ExportacionDto>('POST', `${p(id)}/exportar`, body),
+  // Modo IA: la clave solo viaja hacia el servidor local; ninguna respuesta la devuelve.
+  iaEstado: () => call<IaEstadoDto>('GET', '/api/ia/estado'),
+  iaGuardarClave: (clave: string) => call<void>('PUT', '/api/ia/clave', { clave }),
+  iaBorrarClave: () => call<void>('DELETE', '/api/ia/clave'),
+  iaCrear: (id: string, titulo: string, tipo: TipoHtml, descripcion: string, signal: AbortSignal) =>
+    call<IaCrearDto>('POST', '/api/ia/crear', { id, titulo, tipo, descripcion }, signal),
+  iaCambios: (id: string, descripcion: string, signal: AbortSignal, pasarACodigo?: boolean) =>
+    call<IaCambiosDto>('POST', `${p(id)}/ia`, pasarACodigo ? { descripcion, pasarACodigo: true } : { descripcion }, signal),
 };
 
 export function toBase64(buf: ArrayBuffer): string {
@@ -65,6 +73,15 @@ const MESSAGES: Record<string, string> = {
   bad_origin: 'Abre Forge desde http://localhost:8620 e inténtalo de nuevo.',
   bad_request: 'Revisa los datos e inténtalo de nuevo.',
   internal: 'Error de Forge. Inténtalo de nuevo en un momento.',
+  ia_sin_clave: 'Configura tu clave de Anthropic para usar la IA.',
+  ia_clave_invalida: 'La clave no es válida. Revísala en Configurar IA.',
+  ia_sin_credito: 'Tu cuenta de Anthropic no tiene crédito disponible.',
+  ia_limite: 'Demasiadas peticiones seguidas. Espera un minuto.',
+  ia_no_disponible: 'El servicio de IA no responde. Inténtalo más tarde.',
+  ia_rechazo: 'La IA no quiso generar esto. Reformula la descripción.',
+  ia_corte: 'El recurso salió demasiado largo. Pide algo más sencillo.',
+  ia_invalido: 'La IA generó código que no cumple las reglas de Author:',
+  ia_cancelada: 'Generación cancelada.',
   not_found: 'No se encontró el recurso.',
 };
 export function describe(e: unknown): string {
@@ -73,6 +90,8 @@ export function describe(e: unknown): string {
     const base = MESSAGES[e.code] ?? `No se pudo completar (${e.code}).`;
     return e.detalles?.length ? `${base} ${e.detalles.join(' ')}` : base;
   }
+  // fetch abortado por «Cancelar» (o al cerrar el panel): no es un fallo de Forge.
+  if (e instanceof Error && e.name === 'AbortError') return MESSAGES.ia_cancelada!;
   if (e instanceof TypeError) return 'Forge no responde. Revisa que su icono siga en la bandeja o vuelve a abrir «Iniciar Forge».';
   return e instanceof Error ? e.message : 'Error inesperado.';
 }
